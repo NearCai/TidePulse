@@ -6,6 +6,7 @@ import { CandidateSpot } from '@/types/popup';
 const Schema = z.object({
   spot: z.any(),
   businessType: z.enum(['coffee_truck', 'trunk_market', 'brand_popup', 'night_food']).default('coffee_truck'),
+  includeIsochrone: z.boolean().optional().default(false),
 });
 
 export async function POST(req: NextRequest) {
@@ -18,7 +19,8 @@ export async function POST(req: NextRequest) {
 
     const insight = await fetchQianyuSpotInsight(
       parsed.data.spot as CandidateSpot,
-      parsed.data.businessType
+      parsed.data.businessType,
+      { includeIsochrone: parsed.data.includeIsochrone }
     );
     return NextResponse.json(insight);
   } catch (err) {

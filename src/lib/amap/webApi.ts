@@ -6,13 +6,16 @@ import {
   BusinessProfile,
   CandidateSpot,
   CompetitorPoint,
+  RouteStrategy,
+  TmcSegment,
+  TmcStatus,
   VenueType,
   WeatherMode,
   WeatherSnapshot,
 } from '@/types/popup';
 
 const AMAP_REST_BASE = 'https://restapi.amap.com';
-const FETCH_TIMEOUT_MS = 6500;
+const FETCH_TIMEOUT_MS = 7000;
 
 export function getWebServiceKey(): string {
   return (process.env.AMAP_WEB_SERVICE_KEY || '').trim();
@@ -32,6 +35,27 @@ async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
 
 function nowIso(): string {
   return new Date().toISOString();
+}
+
+function parsePolylineStr(polyline?: string): [number, number][] {
+  if (!polyline) return [];
+  const pts: [number, number][] = [];
+  for (const pair of polyline.split(';')) {
+    const [lng, lat] = pair.split(',').map(Number);
+    if (Number.isFinite(lng) && Number.isFinite(lat)) {
+      pts.push([lng, lat]);
+    }
+  }
+  return pts;
+}
+
+function normalizeTmcStatus(raw?: string): TmcStatus {
+  if (!raw) return '未知';
+  if (raw.includes('严重')) return '严重拥堵';
+  if (raw.includes('拥堵')) return '拥堵';
+  if (raw.includes('缓行')) return '缓行';
+  if (raw.includes('畅通')) return '畅通';
+  return '未知';
 }
 
 export async function getCityWeather(
@@ -57,7 +81,7 @@ export async function getCityWeather(
       telemetry: {
         id: makeTelemetryId('weather'),
         service: 'weather',
-        label: '天气状态（手动模拟晴天）',
+        label: '天气状态（模拟晴天）',
         status: 'fallback',
         latencyMs: Date.now() - started,
         detail: `${city} · 晴朗少云`,
@@ -293,6 +317,47 @@ interface AmapPoiRaw {
   type?: string;
 }
 
+/**
+ * 解析点位对应的真实高德 POI ID（24 小时缓存），供千舆 personal_map 与驻留分析使用
+ */
+export async function resolveAmapPoiId(spot: CandidateSpot): Promise<{
+  poiId?: string;
+  lng: number;
+  lat: number;
+}> {
+  if (spot.amapPoiId) return { poiId: spot.amapPoiId, lng: spot.lng, lat: spot.lat };
+  if (spot.id.startsWith('amap-')) {
+    return { poiId: spot.id.slice(5), lng: spot.lng, lat: spot.lat };
+  }
+
+  const key = getWebServiceKey();
+  if (!key) return { lng: spot.lng, lat: spot.lat };
+
+  const cacheKey = `amap:poiid:${spot.city}:${spot.name}`;
+  const cached = cacheGet<{ poiId: string; lng: number; lat: number }>(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const cleanKeyword = spot.name.replace(/·.*/, '').trim();
+    const url = `${AMAP_REST_BASE}/v3/place/text?key=${encodeURIComponent(key)}&keywords=${encodeURIComponent(cleanKeyword)}&city=${encodeURIComponent(spot.city)}&citylimit=true&offset=1&page=1`;
+    const data = await fetchJsonWithTimeout<{ status: string; pois?: AmapPoiRaw[] }>(url);
+    const first = data.pois?.[0];
+    if (data.status === '1' && first?.id && first.location) {
+      const [lng, lat] = first.location.split(',').map(Number);
+      const resolved = {
+        poiId: first.id,
+        lng: Number.isFinite(lng) ? lng : spot.lng,
+        lat: Number.isFinite(lat) ? lat : spot.lat,
+      };
+      cacheSet(cacheKey, resolved, 24 * 60 * 60 * 1000);
+      return resolved;
+    }
+  } catch {
+    // ignore resolution error
+  }
+  return { lng: spot.lng, lat: spot.lat };
+}
+
 export async function discoverCityCandidates(
   city: string,
   profile: BusinessProfile
@@ -317,7 +382,6 @@ export async function discoverCityCandidates(
   }
 
   if (!key) {
-    // 无 Key 时基于上海模板生成可演示候选点提示
     const fallbackCenter: [number, number] = [120.1551, 30.2741];
     const generated: CandidateSpot[] = [
       { name: `${city}核心商务广场`, venueType: 'office_hub' as VenueType, indoorCapable: false, dLng: 0.015, dLat: 0.01 },
@@ -391,6 +455,7 @@ export async function discoverCityCandidates(
         if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
         spots.push({
           id: `amap-${poi.id}`,
+          amapPoiId: poi.id,
           city,
           name: poi.name,
           district: poi.adname || '主城区',
@@ -472,9 +537,7 @@ export async function enrichCompetitorsForSpots(
 
   let liveHits = 0;
   let cacheHits = 0;
-
-  // 并发限流：最多扫描前 9 个候选点，避免触发 QPS 限流
-  const targetSpots = spots.slice(0, 9);
+  const targetSpots = spots.slice(0, 11);
   const enrichedMap = new Map<string, { count: number; list: CompetitorPoint[]; source: 'live' | 'cached' }>();
 
   await Promise.all(
@@ -491,7 +554,7 @@ export async function enrichCompetitorsForSpots(
         const data = await fetchJsonWithTimeout<{ status: string; count?: string; pois?: AmapPoiRaw[] }>(url);
         if (data.status === '1') {
           const count = Number(data.count ?? data.pois?.length ?? 0);
-          const list: CompetitorPoint[] = (data.pois ?? []).slice(0, 8).map((p) => {
+          const list: CompetitorPoint[] = (data.pois ?? []).slice(0, 10).map((p) => {
             const [plng, plat] = (p.location || '').split(',').map(Number);
             return {
               name: p.name,
@@ -506,7 +569,7 @@ export async function enrichCompetitorsForSpots(
           liveHits++;
         }
       } catch {
-        // 保留原 preset 数据
+        // preserve preset
       }
     })
   );
@@ -541,13 +604,24 @@ function latSafe(lat: number): string {
   return Number.isFinite(lat) ? lat.toFixed(6) : '0';
 }
 
+const STRATEGY_LABEL: Record<RouteStrategy, string> = {
+  '32': '躲避拥堵',
+  '38': '速度最快',
+  '33': '少红绿灯',
+  '34': '距离最短',
+};
+
+/**
+ * 驾车路径规划（优先高德 v5，含真实 TMC 分段拥堵、红绿灯与过路费；失败自动回退 v3）
+ */
 export async function getDrivingRouteEdge(
   from: CandidateSpot,
-  to: CandidateSpot
+  to: CandidateSpot,
+  strategy: RouteStrategy = '32'
 ): Promise<{ edge: RouteEdge; telemetry: ApiTelemetryItem }> {
   const started = Date.now();
   const key = getWebServiceKey();
-  const cacheKey = `amap:drive:${from.id}:${to.id}`;
+  const cacheKey = `amap:drive-v5:${from.id}:${to.id}:${strategy}`;
   const cached = cacheGet<RouteEdge>(cacheKey);
   if (cached) {
     return {
@@ -555,10 +629,10 @@ export async function getDrivingRouteEdge(
       telemetry: {
         id: makeTelemetryId('drive'),
         service: 'driving_route',
-        label: `高德驾车路径（${from.name.slice(0, 6)}→${to.name.slice(0, 6)}）`,
+        label: `高德驾车 v5（${from.name.slice(0, 5)}→${to.name.slice(0, 5)}）`,
         status: 'cached',
         latencyMs: Date.now() - started,
-        detail: `${cached.distanceKm} km · ${cached.durationMin} 分钟`,
+        detail: `${cached.distanceKm} km · ${cached.durationMin} 分 · ${STRATEGY_LABEL[strategy]}${cached.trafficLights ? ` · ${cached.trafficLights}灯` : ''}`,
         timestamp: nowIso(),
       },
     };
@@ -580,85 +654,162 @@ export async function getDrivingRouteEdge(
       telemetry: {
         id: makeTelemetryId('drive'),
         service: 'driving_route',
-        label: `驾车转场估算（${from.name.slice(0, 6)}→${to.name.slice(0, 6)}）`,
+        label: `驾车转场估算（${from.name.slice(0, 5)}→${to.name.slice(0, 5)}）`,
         status: 'fallback',
         latencyMs: Date.now() - started,
-        detail: `${km} km · 约 ${min} 分钟（未配 Key 估算）`,
+        detail: `${km} km · 约 ${min} 分钟`,
         timestamp: nowIso(),
       },
     };
   }
 
+  // 1. 优先尝试高德驾车路径规划 v5
   try {
-    const url = `${AMAP_REST_BASE}/v3/direction/driving?key=${encodeURIComponent(key)}&origin=${from.lng},${from.lat}&destination=${to.lng},${to.lat}&strategy=0`;
+    const v5Url = `${AMAP_REST_BASE}/v5/direction/driving?key=${encodeURIComponent(key)}&origin=${from.lng},${from.lat}&destination=${to.lng},${to.lat}&strategy=${strategy}&show_fields=cost,polyline,tmcs`;
     const data = await fetchJsonWithTimeout<{
       status: string;
+      info?: string;
       route?: {
         paths?: Array<{
           distance: string;
-          duration: string;
-          steps?: Array<{ polyline?: string }>;
+          cost?: {
+            duration?: string;
+            traffic_lights?: string;
+            tolls?: string;
+          };
+          steps?: Array<{
+            polyline?: string;
+            tmcs?: Array<{
+              tmc_status?: string;
+              tmc_polyline?: string;
+            }>;
+          }>;
         }>;
       };
-    }>(url);
+    }>(v5Url);
 
     const path = data.route?.paths?.[0];
     if (data.status === '1' && path) {
       const distanceKm = Math.round((Number(path.distance) / 1000) * 10) / 10;
-      const durationMin = Math.max(3, Math.round(Number(path.duration) / 60));
+      const durationSec = Number(path.cost?.duration ?? 0);
+      const durationMin = durationSec > 0 ? Math.max(3, Math.round(durationSec / 60)) : estimateDriveMinutes(distanceKm);
+      const trafficLights = path.cost?.traffic_lights ? Number(path.cost.traffic_lights) : undefined;
+      const tolls = path.cost?.tolls ? Number(path.cost.tolls) : undefined;
+
       const polyline: [number, number][] = [];
+      const tmcSegments: TmcSegment[] = [];
+
       for (const step of path.steps ?? []) {
-        if (!step.polyline) continue;
-        for (const pair of step.polyline.split(';')) {
-          const [lng, lat] = pair.split(',').map(Number);
-          if (Number.isFinite(lng) && Number.isFinite(lat)) {
-            polyline.push([lng, lat]);
+        const stepPts = parsePolylineStr(step.polyline);
+        polyline.push(...stepPts);
+        if (Array.isArray(step.tmcs)) {
+          for (const tmc of step.tmcs) {
+            const segPts = parsePolylineStr(tmc.tmc_polyline);
+            if (segPts.length >= 2) {
+              tmcSegments.push({
+                status: normalizeTmcStatus(tmc.tmc_status),
+                polyline: segPts,
+              });
+            }
           }
         }
       }
+
       const edge: RouteEdge = {
         distanceKm,
         durationMin,
         polyline: polyline.length >= 2 ? polyline : [[from.lng, from.lat], [to.lng, to.lat]],
+        tmcSegments: tmcSegments.length > 0 ? tmcSegments : undefined,
+        trafficLights: Number.isFinite(trafficLights) ? trafficLights : undefined,
+        tolls: Number.isFinite(tolls) ? tolls : undefined,
         source: 'live',
       };
-      cacheSet(cacheKey, edge);
+      cacheSet(cacheKey, edge, 15 * 60 * 1000);
       return {
         edge,
         telemetry: {
           id: makeTelemetryId('drive'),
           service: 'driving_route',
-          label: `高德驾车路径（${from.name.slice(0, 6)}→${to.name.slice(0, 6)}）`,
+          label: `高德驾车 v5（${from.name.slice(0, 5)}→${to.name.slice(0, 5)}）`,
           status: 'live',
           latencyMs: Date.now() - started,
-          detail: `${distanceKm} km · ${durationMin} 分钟（真实路网 ${edge.polyline.length} 点）`,
+          detail: `${distanceKm} km · ${durationMin}分 · ${STRATEGY_LABEL[strategy]} · ${trafficLights ?? '-'}灯 · ${tmcSegments.length}路况段`,
           timestamp: nowIso(),
         },
       };
     }
-    throw new Error('empty route');
-  } catch (err) {
-    const km = haversineKm([from.lng, from.lat], [to.lng, to.lat]);
-    const min = estimateDriveMinutes(km);
-    return {
-      edge: {
-        distanceKm: km,
-        durationMin: min,
-        polyline: [
-          [from.lng, from.lat],
-          [to.lng, to.lat],
-        ],
-        source: 'estimated',
-      },
-      telemetry: {
-        id: makeTelemetryId('drive'),
-        service: 'driving_route',
-        label: `驾车转场估算（${from.name.slice(0, 6)}→${to.name.slice(0, 6)}）`,
-        status: 'fallback',
-        latencyMs: Date.now() - started,
-        detail: `路网查询降级: ${(err as Error).message}`,
-        timestamp: nowIso(),
-      },
-    };
+    throw new Error(data.info || 'v5 empty path');
+  } catch (v5Err) {
+    // 2. 平滑降级至 v3 驾车路径规划
+    try {
+      const v3Url = `${AMAP_REST_BASE}/v3/direction/driving?key=${encodeURIComponent(key)}&origin=${from.lng},${from.lat}&destination=${to.lng},${to.lat}&strategy=0`;
+      const data = await fetchJsonWithTimeout<{
+        status: string;
+        route?: {
+          paths?: Array<{
+            distance: string;
+            duration: string;
+            traffic_lights?: string;
+            tolls?: string;
+            steps?: Array<{ polyline?: string }>;
+          }>;
+        };
+      }>(v3Url);
+
+      const path = data.route?.paths?.[0];
+      if (data.status === '1' && path) {
+        const distanceKm = Math.round((Number(path.distance) / 1000) * 10) / 10;
+        const durationMin = Math.max(3, Math.round(Number(path.duration) / 60));
+        const polyline: [number, number][] = [];
+        for (const step of path.steps ?? []) {
+          polyline.push(...parsePolylineStr(step.polyline));
+        }
+        const edge: RouteEdge = {
+          distanceKm,
+          durationMin,
+          polyline: polyline.length >= 2 ? polyline : [[from.lng, from.lat], [to.lng, to.lat]],
+          trafficLights: path.traffic_lights ? Number(path.traffic_lights) : undefined,
+          tolls: path.tolls ? Number(path.tolls) : undefined,
+          source: 'live',
+        };
+        cacheSet(cacheKey, edge, 15 * 60 * 1000);
+        return {
+          edge,
+          telemetry: {
+            id: makeTelemetryId('drive'),
+            service: 'driving_route',
+            label: `高德驾车 v3 回退（${from.name.slice(0, 5)}→${to.name.slice(0, 5)}）`,
+            status: 'live',
+            latencyMs: Date.now() - started,
+            detail: `${distanceKm} km · ${durationMin}分（v5 回退原因: ${(v5Err as Error).message}）`,
+            timestamp: nowIso(),
+          },
+        };
+      }
+      throw new Error('v3 empty path');
+    } catch (v3Err) {
+      const km = haversineKm([from.lng, from.lat], [to.lng, to.lat]);
+      const min = estimateDriveMinutes(km);
+      return {
+        edge: {
+          distanceKm: km,
+          durationMin: min,
+          polyline: [
+            [from.lng, from.lat],
+            [to.lng, to.lat],
+          ],
+          source: 'estimated',
+        },
+        telemetry: {
+          id: makeTelemetryId('drive'),
+          service: 'driving_route',
+          label: `驾车转场估算（${from.name.slice(0, 5)}→${to.name.slice(0, 5)}）`,
+          status: 'fallback',
+          latencyMs: Date.now() - started,
+          detail: `v5/v3 均降级: ${(v3Err as Error).message}`,
+          timestamp: nowIso(),
+        },
+      };
+    }
   }
 }

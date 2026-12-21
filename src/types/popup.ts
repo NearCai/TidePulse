@@ -8,6 +8,15 @@ export type TimeSlotId = 'morning' | 'afternoon' | 'evening';
 
 export type WeatherMode = 'live' | 'clear' | 'rain_storm';
 
+export type RouteStrategy = '32' | '38' | '33' | '34';
+
+export type TmcStatus = '畅通' | '缓行' | '拥堵' | '严重拥堵' | '未知';
+
+export interface TmcSegment {
+  status: TmcStatus;
+  polyline: [number, number][];
+}
+
 export type VenueType =
   | 'office_hub'
   | 'park_waterfront'
@@ -48,6 +57,7 @@ export interface CompetitorPoint {
 
 export interface CandidateSpot {
   id: string;
+  amapPoiId?: string;
   city: string;
   name: string;
   district: string;
@@ -94,11 +104,15 @@ export interface ScheduledStop {
   timeRange: string;
   color: string;
   spot: CandidateSpot;
+  amapPoiId?: string;
   pinned: boolean;
   score: ScoreBreakdown;
   transferFromPrevKm: number;
   transferFromPrevMin: number;
   transferPolyline: [number, number][]; // GCJ-02 驾车路径折线
+  tmcSegments?: TmcSegment[];
+  trafficLights?: number;
+  tolls?: number;
   routeSource: 'live' | 'cached' | 'estimated';
   financials: StopFinancials;
   alternatives: Array<{
@@ -109,9 +123,23 @@ export interface ScheduledStop {
   planBNote?: string;
 }
 
+export interface RouteQuality {
+  zigzagRatio: number; // 直达距离 / 总转场距离（越接近 1 越顺路）
+  rating: '极佳' | '合理' | '略绕行';
+  note: string;
+}
+
 export interface ApiTelemetryItem {
   id: string;
-  service: 'weather' | 'poi_search' | 'competitor' | 'driving_route' | 'geocode' | 'mcp_personal_map' | 'qianyu_mcp' | 'llm_copilot';
+  service:
+    | 'weather'
+    | 'poi_search'
+    | 'competitor'
+    | 'driving_route'
+    | 'geocode'
+    | 'mcp_personal_map'
+    | 'qianyu_mcp'
+    | 'llm_copilot';
   label: string;
   status: 'live' | 'cached' | 'fallback';
   latencyMs: number;
@@ -175,6 +203,8 @@ export interface ScheduleResponse {
   center: [number, number];
   isPresetCity: boolean;
   businessType: BusinessType;
+  routeStrategy: RouteStrategy;
+  routeQuality: RouteQuality;
   weather: WeatherSnapshot;
   roiParams: RoiParams;
   stops: ScheduledStop[];
@@ -191,6 +221,9 @@ export type MapCommand =
   | { type: 'set_weather'; weatherMode: WeatherMode }
   | { type: 'set_city'; city: string }
   | { type: 'set_business'; businessType: BusinessType }
+  | { type: 'set_route_strategy'; strategy: RouteStrategy }
+  | { type: 'toggle_traffic'; show: boolean }
+  | { type: 'fetch_isochrone'; slotId: TimeSlotId }
   | { type: 'pin_stop'; slotId: TimeSlotId; spotId: string }
   | { type: 'set_hour'; hour: number }
   | { type: 'toggle_competitors'; show: boolean }
@@ -208,6 +241,7 @@ export interface CopilotResponse {
 
 export interface PersonalMapResult {
   mapUrl?: string;
+  qrCodeUrl?: string;
   mobileSchemeUrl?: string;
   title: string;
   source: 'mcp_live' | 'uri_fallback';
@@ -218,6 +252,7 @@ export interface PersonalMapResult {
     name: string;
     lng: number;
     lat: number;
+    poiId?: string;
     naviUrl: string;
   }>;
   routeNaviUrl: string;
@@ -233,8 +268,13 @@ export interface QianyuInsightResult {
   peakHours: string;
   crowdPortrait: string;
   dwellMinutes: number;
+  visitCount?: number;
+  profileTags?: string[];
+  hourlyStay?: number[];
+  isochronePolygon?: [number, number][];
   conversionTip: string;
   evidenceItems: string[];
+  toolsCalled?: string[];
   telemetry: ApiTelemetryItem;
 }
 

@@ -16,6 +16,7 @@ import {
   PersonalMapResult,
   QianyuInsightResult,
   RoiParams,
+  RouteStrategy,
   ScheduleResponse,
   TimeSlotId,
   WeatherMode,
@@ -33,15 +34,16 @@ function buildMarkdownReport(schedule: ScheduleResponse): string {
         `- **核心指标**：综合评分 **${s.score.totalScore}** ｜ 潮汐分 ${s.score.tidalScore}/45 ｜ 500m 竞品 ${s.spot.competitorCount} 家\n` +
         `- **精算结果**：建议备货 **${s.financials.recommendedStock}${prof.stockUnit}** ｜ 营收 ¥${s.financials.revenue} ｜ 预估净利 **¥${s.financials.netProfit}**\n` +
         (s.transferFromPrevMin > 0
-          ? `- **转场路线**：距上一段 ${s.transferFromPrevKm} km，驾车约 ${s.transferFromPrevMin} 分钟（油电 ¥${s.financials.transferCost}）\n`
+          ? `- **转场路线**：距上一段 ${s.transferFromPrevKm} km，驾车约 ${s.transferFromPrevMin} 分钟${typeof s.trafficLights === 'number' ? `（${s.trafficLights} 个红绿灯）` : ''}（油电 ¥${s.financials.transferCost}）\n`
           : '')
     )
     .join('\n');
 
   return (
-    `# 游击铺 PopUpPulse · 今日出摊执行单\n\n` +
+    `# 逐潮 TidePulse · 今日出摊执行单\n\n` +
     `- **城市**：${schedule.city}\n` +
     `- **业态**：${prof.label}\n` +
+    `- **路线评级**：${schedule.routeQuality.rating}（顺路度 ${Math.round(schedule.routeQuality.zigzagRatio * 100)}%）\n` +
     `- **天气**：${schedule.weather.condition} ${schedule.weather.temperature}℃${schedule.weather.isRainy ? '（已启用暴雨避雨 Plan B）' : ''}\n` +
     `- **全天汇总**：预估净利 **¥${schedule.kpis.totalNetProfit}** ｜ 总营收 ¥${schedule.kpis.totalRevenue} ｜ 总备货 ${schedule.kpis.totalStock}${prof.stockUnit} ｜ 总转场 ${schedule.kpis.totalTransferKm} km / ${schedule.kpis.totalTransferMin} 分钟\n\n` +
     `---\n\n${rows}\n---\n\n` +
@@ -55,6 +57,7 @@ export default function HomePage() {
   const [city, setCity] = useState('上海');
   const [businessType, setBusinessType] = useState<BusinessType>('coffee_truck');
   const [weatherMode, setWeatherMode] = useState<WeatherMode>('live');
+  const [routeStrategy, setRouteStrategy] = useState<RouteStrategy>('32');
   const [roiParams, setRoiParams] = useState<RoiParams>(BUSINESS_PROFILES.coffee_truck.defaultRoi);
   const [pinnedStops, setPinnedStops] = useState<Partial<Record<TimeSlotId, string>>>({});
   const [schedule, setSchedule] = useState<ScheduleResponse | null>(null);
@@ -65,6 +68,7 @@ export default function HomePage() {
   const [selectedHour, setSelectedHour] = useState(9);
   const [isPlaying, setIsPlaying] = useState(false);
   const [showCompetitors, setShowCompetitors] = useState(true);
+  const [showTraffic, setShowTraffic] = useState(false);
   const [viewMode, setViewMode] = useState<'2D' | '3D'>('3D');
   const [activeSlotId, setActiveSlotId] = useState<TimeSlotId | null>('morning');
   const [flyTarget, setFlyTarget] = useState<{ lng: number; lat: number; zoom?: number; seq: number } | null>(null);
@@ -79,7 +83,7 @@ export default function HomePage() {
       id: 'welcome',
       role: 'assistant',
       content:
-        '你好！我是「游击铺」AI 空间调度官。我可以帮你实时切换城市、模拟暴雨 Plan B、替换竞品更少的蓝海点位，并直接驱动左侧高德 3D 地图聚焦与图层切换。',
+        '你好！我是「逐潮 · TidePulse」AI 空间调度官。我可以帮你动态切换城市、模拟暴雨 Plan B、切换高德 v5 路况策略、触发千舆 15 分钟步行等时圈，并直接联动左侧 3D 地图。',
     },
   ]);
   const [copilotLoading, setCopilotLoading] = useState(false);
@@ -92,10 +96,9 @@ export default function HomePage() {
   const configDialogRef = useRef<HTMLDialogElement>(null);
 
   const appendTelemetry = useCallback((items: ApiTelemetryItem[]) => {
-    setTelemetryLog((prev) => [...items, ...prev].slice(0, 40));
+    setTelemetryLog((prev) => [...items, ...prev].slice(0, 50));
   }, []);
 
-  // Load Health
   useEffect(() => {
     fetch('/api/health')
       .then((r) => r.json())
@@ -103,7 +106,6 @@ export default function HomePage() {
       .catch(() => {});
   }, []);
 
-  // Sync Config Dialog
   useEffect(() => {
     const dialog = configDialogRef.current;
     if (!dialog) return;
@@ -111,12 +113,31 @@ export default function HomePage() {
     else if (!configModalOpen && dialog.open) dialog.close();
   }, [configModalOpen]);
 
-  // Fetch Schedule
+  // Fallback light dismiss for config dialog
+  useEffect(() => {
+    const dialog = configDialogRef.current;
+    if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return;
+    let pressedOutside = false;
+    const isOutside = (e: PointerEvent) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    const onDown = (e: PointerEvent) => { pressedOutside = isOutside(e); };
+    const onUp = (e: PointerEvent) => { if (pressedOutside && isOutside(e)) dialog.close(); };
+    dialog.addEventListener('pointerdown', onDown);
+    dialog.addEventListener('pointerup', onUp);
+    return () => {
+      dialog.removeEventListener('pointerdown', onDown);
+      dialog.removeEventListener('pointerup', onUp);
+    };
+  }, []);
+
   const fetchSchedule = useCallback(
     async (opts: {
       city: string;
       businessType: BusinessType;
       weatherMode: WeatherMode;
+      routeStrategy: RouteStrategy;
       roiParams: RoiParams;
       pinnedStops: Partial<Record<TimeSlotId, string>>;
     }) => {
@@ -140,15 +161,13 @@ export default function HomePage() {
     [appendTelemetry]
   );
 
-  // Debounced auto-refresh on core parameter changes
   useEffect(() => {
     const timer = setTimeout(() => {
-      fetchSchedule({ city, businessType, weatherMode, roiParams, pinnedStops });
+      fetchSchedule({ city, businessType, weatherMode, routeStrategy, roiParams, pinnedStops });
     }, 180);
     return () => clearTimeout(timer);
-  }, [city, businessType, weatherMode, roiParams, pinnedStops, fetchSchedule]);
+  }, [city, businessType, weatherMode, routeStrategy, roiParams, pinnedStops, fetchSchedule]);
 
-  // 24h Tidal Animation Timer
   useEffect(() => {
     if (!isPlaying) return;
     const id = setInterval(() => {
@@ -174,7 +193,7 @@ export default function HomePage() {
     setSelectedHour(TIME_SLOT_MAP[slotId].defaultHour);
     const stop = schedule?.stops.find((s) => s.slotId === slotId);
     if (stop) {
-      setFlyTarget({ lng: stop.spot.lng, lat: stop.spot.lat, zoom: 14.6, seq: Date.now() });
+      setFlyTarget({ lng: stop.spot.lng, lat: stop.spot.lat, zoom: 14.5, seq: Date.now() });
     }
   };
 
@@ -188,7 +207,7 @@ export default function HomePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          orgName: `游击铺 · ${schedule.city}${BUSINESS_PROFILES[schedule.businessType].shortLabel}路线`,
+          orgName: `逐潮 · ${schedule.city}${BUSINESS_PROFILES[schedule.businessType].shortLabel}路线`,
           stops: schedule.stops,
         }),
       });
@@ -209,12 +228,12 @@ export default function HomePage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `游击铺_${schedule.city}_出摊执行单.md`;
+    a.download = `逐潮_${schedule.city}_出摊执行单.md`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
-  const handleFetchInsight = async (spotId: string) => {
+  const handleFetchInsight = async (spotId: string, includeIsochrone = false) => {
     const spot = schedule?.allCandidates.find((c) => c.id === spotId);
     if (!spot) return;
     setLoadingInsightSpotId(spotId);
@@ -222,11 +241,14 @@ export default function HomePage() {
       const res = await fetch('/api/qianyu-insight', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ spot, businessType }),
+        body: JSON.stringify({ spot, businessType, includeIsochrone }),
       });
       const data = (await res.json()) as QianyuInsightResult;
       setInsightsBySpotId((prev) => ({ ...prev, [spotId]: data }));
       appendTelemetry([data.telemetry]);
+      if (includeIsochrone) {
+        setFlyTarget({ lng: spot.lng, lat: spot.lat, zoom: 14.2, seq: Date.now() });
+      }
     } catch (err) {
       console.error('Qianyu insight failed:', err);
     } finally {
@@ -239,7 +261,7 @@ export default function HomePage() {
       switch (cmd.type) {
         case 'fly_to':
           if (cmd.slotId) setActiveSlotId(cmd.slotId);
-          setFlyTarget({ lng: cmd.lng, lat: cmd.lat, zoom: cmd.zoom ?? 14.8, seq: Date.now() + Math.random() });
+          setFlyTarget({ lng: cmd.lng, lat: cmd.lat, zoom: cmd.zoom ?? 14.6, seq: Date.now() + Math.random() });
           break;
         case 'set_weather':
           setWeatherMode(cmd.weatherMode);
@@ -250,6 +272,20 @@ export default function HomePage() {
         case 'set_business':
           handleSelectBusiness(cmd.businessType);
           break;
+        case 'set_route_strategy':
+          setRouteStrategy(cmd.strategy);
+          break;
+        case 'toggle_traffic':
+          setShowTraffic(cmd.show);
+          break;
+        case 'fetch_isochrone': {
+          const target = schedule?.stops.find((s) => s.slotId === cmd.slotId);
+          if (target) {
+            setActiveSlotId(cmd.slotId);
+            void handleFetchInsight(target.spot.id, true);
+          }
+          break;
+        }
         case 'pin_stop':
           setPinnedStops((prev) => ({ ...prev, [cmd.slotId]: cmd.spotId }));
           break;
@@ -312,7 +348,7 @@ export default function HomePage() {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#090E1A]">
+    <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
       <TopBar
         city={city}
         businessType={businessType}
@@ -333,13 +369,18 @@ export default function HomePage() {
           selectedHour={selectedHour}
           isPlaying={isPlaying}
           showCompetitors={showCompetitors}
+          showTraffic={showTraffic}
           viewMode={viewMode}
+          routeStrategy={routeStrategy}
           activeSlotId={activeSlotId}
+          insightsBySpotId={insightsBySpotId}
           flyTarget={flyTarget}
           onChangeHour={setSelectedHour}
           onTogglePlay={() => setIsPlaying((p) => !p)}
           onToggleCompetitors={() => setShowCompetitors((v) => !v)}
+          onToggleTraffic={() => setShowTraffic((v) => !v)}
           onChangeViewMode={setViewMode}
+          onChangeRouteStrategy={setRouteStrategy}
           onSelectSlot={handleFocusSlot}
           onOpenPersonalMap={handleOpenPersonalMap}
           onExportMarkdown={handleExportMarkdown}
@@ -381,7 +422,6 @@ export default function HomePage() {
         onClose={() => setPersonalMapOpen(false)}
       />
 
-      {/* Config Status Dialog */}
       <dialog
         ref={configDialogRef}
         {...({ closedby: 'any' } as Record<string, string>)}
@@ -389,10 +429,10 @@ export default function HomePage() {
         onClose={() => setConfigModalOpen(false)}
       >
         <div className="glass-panel rounded-2xl border border-slate-600/70 shadow-2xl overflow-hidden text-slate-100">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-700/60 bg-slate-900/60">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-700/60 bg-slate-950/60">
             <h1 id="config-dialog-title" className="text-base font-bold text-white flex items-center gap-2">
               <KeyRound className="w-4 h-4 text-amber-400" />
-              <span>实时能力接入状态（.env.local）</span>
+              <span>逐潮 · 实时能力接入状态（.env.local）</span>
             </h1>
             <button
               type="button"
@@ -405,12 +445,15 @@ export default function HomePage() {
           </div>
           <div className="p-5 space-y-3 text-xs">
             {[
-              { name: 'AMAP_WEB_SERVICE_KEY', desc: '高德 Web API / MCP 2.0 / 千舆 MCP（服务端）', ok: Boolean(health?.amapWebService) },
-              { name: 'NEXT_PUBLIC_AMAP_JS_KEY', desc: '高德 JS API 2.0 3D 建筑底图（浏览器端）', ok: Boolean(health?.amapJsKey) },
-              { name: 'AMAP_JS_SECURITY_CODE', desc: '高德 JS API 安全密钥（仅服务端反代注入）', ok: Boolean(health?.amapJsSecurity) },
+              { name: 'AMAP_WEB_SERVICE_KEY', desc: '高德 Web 服务 API / v5 路况 / MCP 2.0 / 千舆 MCP', ok: Boolean(health?.amapWebService) },
+              { name: 'NEXT_PUBLIC_AMAP_JS_KEY', desc: '高德 JS API 2.0 3D 建筑地图与路况图层', ok: Boolean(health?.amapJsKey) },
+              { name: 'AMAP_JS_SECURITY_CODE', desc: '高德 JS API 安全密钥（仅服务端安全反代注入）', ok: Boolean(health?.amapJsSecurity) },
               { name: 'LLM_API_KEY', desc: `DeepSeek AI 调度官（${health?.llmModel ?? 'deepseek-chat'}）`, ok: Boolean(health?.llmCopilot) },
             ].map((item) => (
-              <div key={item.name} className="flex items-center justify-between gap-2 bg-slate-900/75 rounded-lg px-3 py-2.5 border border-slate-700/60">
+              <div
+                key={item.name}
+                className="flex items-center justify-between gap-2 bg-slate-950/65 rounded-lg px-3 py-2.5 border border-slate-700/60"
+              >
                 <div>
                   <div className="font-mono font-semibold text-white">{item.name}</div>
                   <div className="text-slate-400 mt-0.5">{item.desc}</div>
@@ -426,9 +469,6 @@ export default function HomePage() {
                 )}
               </div>
             ))}
-            <p className="text-slate-400 leading-relaxed pt-1">
-              请在项目根目录的 <code className="text-cyan-300">.env.local</code> 中填入对应 Key，保存后重启 <code className="text-cyan-300">npm run dev</code> 即可自动切换为全量实时模式。该文件已被 <code className="text-slate-300">.gitignore</code> 忽略，绝不会提交至代码仓库。
-            </p>
           </div>
         </div>
       </dialog>

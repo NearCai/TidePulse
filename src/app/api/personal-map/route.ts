@@ -4,7 +4,7 @@ import { createPersonalMap } from '@/lib/amap/mcpClient';
 import { ScheduledStop } from '@/types/popup';
 
 const Schema = z.object({
-  orgName: z.string().min(1).max(80).default('游击铺今日出摊路线'),
+  orgName: z.string().min(1).max(80).default('逐潮 · 今日出摊路线'),
   stops: z.array(z.any()).min(1).max(6),
 });
 

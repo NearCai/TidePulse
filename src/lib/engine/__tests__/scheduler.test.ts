@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUSINESS_PROFILES, PRESET_CITIES } from '@/data/presets';
-import { buildDailySchedule, scoreCandidateForSlot } from '@/lib/engine/scheduler';
+import { buildDailySchedule, computeBacktrackPenalty, scoreCandidateForSlot } from '@/lib/engine/scheduler';
+import { CandidateSpot } from '@/types/popup';
 
 describe('deterministic popup scheduling engine', () => {
   const shanghai = PRESET_CITIES['上海'];
@@ -91,5 +92,63 @@ describe('deterministic popup scheduling engine', () => {
     expect(res.stops[0].pinned).toBe(true);
     expect(res.stops[1].transferFromPrevKm).toBeGreaterThan(0);
     expect(res.kpis.totalTransferKm).toBeGreaterThan(0);
+  });
+
+  it('prefers non-backtracking afternoon stop over high-score far detour via global optimization', () => {
+    const baseTidal = Array(24).fill(80);
+    const makeSpot = (id: string, lng: number, lat: number, venueType: CandidateSpot['venueType'], comp: number): CandidateSpot => ({
+      id,
+      city: '测试',
+      name: id,
+      district: '主城',
+      address: id,
+      lng,
+      lat,
+      venueType,
+      indoorCapable: false,
+      tags: [],
+      audienceLabel: '测试',
+      parkingNote: '测试',
+      complianceNote: '测试',
+      baseTraffic: 3500,
+      tidalProfile: baseTidal,
+      competitorCount: comp,
+    });
+
+    const m = makeSpot('morning-a', 121.40, 31.20, 'office_hub', 2);
+    const e = makeSpot('evening-c', 121.42, 31.20, 'night_market', 2);
+    const onTheWay = makeSpot('afternoon-way', 121.41, 31.20, 'park_waterfront', 3);
+    const detour = makeSpot('afternoon-detour', 121.65, 31.20, 'park_waterfront', 1);
+
+    const backtrack = computeBacktrackPenalty(m, detour, e);
+    expect(backtrack.penalty).toBeGreaterThan(8);
+    expect(backtrack.zigzagRatio).toBeLessThan(0.2);
+
+    const res = buildDailySchedule({
+      candidates: [m, e, onTheWay, detour],
+      businessType: 'coffee_truck',
+      weather: clearWeather,
+      pinnedStops: { morning: 'morning-a', evening: 'evening-c' },
+    });
+
+    expect(res.stops[1].spot.id).toBe('afternoon-way');
+  });
+
+  it('reports routeQuality rating as 极佳 or 合理 for preset cities', () => {
+    const shRes = buildDailySchedule({
+      candidates: shanghai.spots,
+      businessType: 'coffee_truck',
+      weather: clearWeather,
+    });
+    const cdRes = buildDailySchedule({
+      candidates: PRESET_CITIES['成都'].spots,
+      businessType: 'trunk_market',
+      weather: clearWeather,
+    });
+
+    expect(['极佳', '合理']).toContain(shRes.routeQuality.rating);
+    expect(['极佳', '合理']).toContain(cdRes.routeQuality.rating);
+    expect(shRes.routeQuality.zigzagRatio).toBeGreaterThan(0);
+    expect(shRes.routeQuality.zigzagRatio).toBeLessThanOrEqual(1);
   });
 });

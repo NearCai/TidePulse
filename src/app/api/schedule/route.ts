@@ -9,12 +9,13 @@ import {
   getDrivingRouteEdge,
 } from '@/lib/amap/webApi';
 import { buildDailySchedule, RouteEdge, routeEdgeKey } from '@/lib/engine/scheduler';
-import { ApiTelemetryItem, CandidateSpot, ScheduleResponse, TimeSlotId } from '@/types/popup';
+import { ApiTelemetryItem, CandidateSpot, RouteStrategy, ScheduleResponse, TimeSlotId } from '@/types/popup';
 
 const RequestSchema = z.object({
   city: z.string().min(1).max(40).default('上海'),
   businessType: z.enum(['coffee_truck', 'trunk_market', 'brand_popup', 'night_food']).default('coffee_truck'),
   weatherMode: z.enum(['live', 'clear', 'rain_storm']).default('live'),
+  routeStrategy: z.enum(['32', '38', '33', '34']).default('32'),
   roiParams: z
     .object({
       avgTicket: z.number().min(5).max(2000).optional(),
@@ -45,7 +46,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid request', details: parsed.error.flatten() }, { status: 400 });
     }
 
-    const { businessType, weatherMode, roiParams, pinnedStops } = parsed.data;
+    const { businessType, weatherMode, routeStrategy, roiParams, pinnedStops } = parsed.data;
     const cityName = normalizeCityName(parsed.data.city);
     const profile = BUSINESS_PROFILES[businessType];
     const preset = PRESET_CITIES[cityName];
@@ -73,7 +74,6 @@ export async function POST(req: NextRequest) {
       telemetry.push(discovered.telemetry);
     }
 
-    // 并行拉取实时天气与 500m 周边竞品密度
     const [weatherRes, compRes] = await Promise.all([
       getCityWeather(resolvedCity, weatherMode, adcode),
       enrichCompetitorsForSpots(candidates, profile.competitorKeyword),
@@ -81,7 +81,7 @@ export async function POST(req: NextRequest) {
     telemetry.push(weatherRes.telemetry, compRes.telemetry);
     candidates = compRes.spots;
 
-    // 初步确定性选出最优三段点位
+    // 第一轮：全局三段联合最优（含防折返惩罚）
     const firstPass = buildDailySchedule({
       candidates,
       businessType,
@@ -90,20 +90,20 @@ export async function POST(req: NextRequest) {
       pinnedStops: pinnedStops as Partial<Record<TimeSlotId, string>>,
     });
 
-    // 为实际选出的 早→午、午→晚 两段调用高德真实驾车路线规划
+    // 为选出的 早→午、午→晚 两段调用高德驾车 v5（含真实 TMC 分段拥堵与红绿灯数）
     const [m, a, e] = firstPass.stops;
     const routeLookup = new Map<string, RouteEdge>();
     if (m && a && e) {
       const [edgeMA, edgeAE] = await Promise.all([
-        getDrivingRouteEdge(m.spot, a.spot),
-        getDrivingRouteEdge(a.spot, e.spot),
+        getDrivingRouteEdge(m.spot, a.spot, routeStrategy as RouteStrategy),
+        getDrivingRouteEdge(a.spot, e.spot, routeStrategy as RouteStrategy),
       ]);
       routeLookup.set(routeEdgeKey(m.spot.id, a.spot.id), edgeMA.edge);
       routeLookup.set(routeEdgeKey(a.spot.id, e.spot.id), edgeAE.edge);
       telemetry.push(edgeMA.telemetry, edgeAE.telemetry);
     }
 
-    // 使用真实路网距离/耗时回填并执行最终确定性重算
+    // 使用真实路网距离/耗时/路况回填并执行最终确定性重算
     const finalPass = buildDailySchedule({
       candidates,
       businessType,
@@ -119,6 +119,8 @@ export async function POST(req: NextRequest) {
       center,
       isPresetCity: Boolean(preset),
       businessType,
+      routeStrategy: routeStrategy as RouteStrategy,
+      routeQuality: finalPass.routeQuality,
       weather: weatherRes.weather,
       roiParams: finalPass.roiParams,
       stops: finalPass.stops,
