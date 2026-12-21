@@ -9,13 +9,9 @@ import {
   UtensilsCrossed,
   Search,
   Sun,
-  ShieldCheck,
-  AlertCircle,
   Loader2,
   Waves,
   Settings2,
-  Briefcase,
-  CalendarHeart,
   Wand2,
 } from 'lucide-react';
 import { BUSINESS_PROFILES, PRESET_BUSINESS_KEYS, PRESET_CITY_LIST } from '@/data/presets';
@@ -47,10 +43,10 @@ interface TopBarProps {
 }
 
 const BUSINESS_ICONS: Record<PresetBusinessType, React.ReactNode> = {
-  coffee_truck: <Coffee className="w-3.5 h-3.5" />,
-  trunk_market: <Car className="w-3.5 h-3.5" />,
-  brand_popup: <Sparkles className="w-3.5 h-3.5" />,
-  night_food: <UtensilsCrossed className="w-3.5 h-3.5" />,
+  coffee_truck: <Coffee className="w-3.5 h-3.5 shrink-0" />,
+  trunk_market: <Car className="w-3.5 h-3.5 shrink-0" />,
+  brand_popup: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
+  night_food: <UtensilsCrossed className="w-3.5 h-3.5 shrink-0" />,
 };
 
 export function TopBar({
@@ -85,32 +81,30 @@ export function TopBar({
   const partialReady = Boolean(health?.amapWebService || health?.amapJsKey || health?.llmCopilot);
 
   return (
-    <header className="glass-panel relative z-30 flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-700/45 min-h-[54px] flex-wrap xl:flex-nowrap">
-      {/* Brand + City */}
-      <div className="flex items-center gap-2 min-w-0">
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-400 via-cyan-400 to-violet-500 flex items-center justify-center shadow-lg shadow-cyan-500/25 ring-1 ring-white/25">
-            <Waves className="w-4 h-4 text-slate-950 stroke-[2.5]" />
+    <header className="relative z-30 flex items-center justify-between gap-2.5 px-3.5 py-1.5 min-h-[52px] bg-[#090d14]/92 backdrop-blur-xl border-b border-white/[0.075] shadow-[inset_0_-1px_0_rgba(255,255,255,0.02)] flex-wrap xl:flex-nowrap">
+      {/* Left: Brand + City switcher + Search */}
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 shrink-0 pr-1">
+          <div
+            className="w-7 h-7 rounded-lg flex items-center justify-center bg-[#0f1726] ring-1 ring-sky-400/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_0_16px_-4px_rgba(56,189,248,0.4)]"
+            aria-hidden="true"
+          >
+            <Waves className="w-3.5 h-3.5 text-sky-300 stroke-[2.2]" />
           </div>
-          <div className="leading-none">
-            <div className="flex items-center gap-1.5">
-              <span className="font-extrabold text-[15px] tracking-wide bg-gradient-to-r from-white via-cyan-100 to-cyan-300 bg-clip-text text-transparent">
-                逐潮
-              </span>
-              <span className="text-[10px] font-semibold tracking-widest text-cyan-300/95 bg-cyan-500/12 border border-cyan-400/30 px-1.5 py-0.5 rounded-md hidden sm:inline">
-                TidePulse
-              </span>
-            </div>
-            <p className="text-[10px] text-slate-400 mt-0.5 hidden 2xl:block">
-              流动商业分时追流 · 高德千舆
-            </p>
+          <div className="flex items-baseline gap-1.5 leading-none">
+            <span className="font-semibold text-[15px] tracking-tight text-slate-50">
+              逐潮
+            </span>
+            <span className="font-mono-num text-[10px] tracking-[0.14em] text-slate-400 uppercase hidden sm:inline">
+              TidePulse
+            </span>
           </div>
         </div>
 
-        <div className="h-5 w-px bg-slate-700/60 hidden md:block" />
+        <div className="h-4 w-px bg-white/[0.08] hidden md:block" aria-hidden="true" />
 
-        {/* City Tabs */}
-        <div className="flex items-center gap-0.5 bg-slate-950/60 p-0.5 rounded-lg border border-slate-700/50">
+        {/* City Tabs (Monochrome Segment) */}
+        <div className="segment-well flex items-center gap-0.5 p-0.5 rounded-lg">
           {PRESET_CITY_LIST.map((preset) => {
             const active = city === preset.city;
             return (
@@ -118,10 +112,10 @@ export function TopBar({
                 key={preset.city}
                 type="button"
                 onClick={() => onSelectCity(preset.city)}
-                className={`px-2 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-cyan-400 text-slate-950 shadow-sm shadow-cyan-400/30 font-semibold'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                    ? 'bg-slate-100 text-[#070a10] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.4)]'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
                 }`}
               >
                 {preset.city}
@@ -129,7 +123,7 @@ export function TopBar({
             );
           })}
           {!PRESET_CITY_LIST.some((p) => p.city === city) && (
-            <span className="px-2 py-1 rounded-md text-xs font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-400/40">
+            <span className="px-2.5 py-1 rounded-[6px] text-[12px] font-semibold bg-sky-400/15 text-sky-200 border border-sky-400/30 whitespace-nowrap">
               {city}
             </span>
           )}
@@ -137,20 +131,20 @@ export function TopBar({
 
         {/* City Search */}
         <form onSubmit={handleSubmit} className="hidden lg:flex items-center relative">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 pointer-events-none" />
+          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 pointer-events-none" />
           <input
             type="text"
             value={cityInput}
             onChange={(e) => setCityInput(e.target.value)}
-            placeholder="搜城市..."
+            placeholder="搜城市"
             aria-label="搜索全国任意城市"
-            className="w-24 focus:w-36 transition-all pl-7 pr-2 py-1 rounded-lg bg-slate-950/60 border border-slate-700/50 text-xs text-slate-100 placeholder:text-slate-500"
+            className="w-[82px] focus:w-[136px] transition-[width,border-color,background-color] duration-200 pl-7 pr-2 py-1 rounded-lg bg-white/[0.03] focus:bg-white/[0.06] border border-white/[0.075] focus:border-sky-400/45 text-[12px] text-slate-100 placeholder:text-slate-500"
           />
         </form>
       </div>
 
-      {/* Business Mode Pills + Custom AI Business */}
-      <div className="flex items-center gap-0.5 bg-slate-950/60 p-0.5 rounded-lg border border-slate-700/50 overflow-x-auto">
+      {/* Center: Business Mode Pills + Custom AI Business */}
+      <div className="segment-well flex items-center gap-0.5 p-0.5 rounded-lg overflow-x-auto max-w-full">
         {PRESET_BUSINESS_KEYS.map((bt) => {
           const prof = BUSINESS_PROFILES[bt];
           const active = businessType === bt;
@@ -160,10 +154,10 @@ export function TopBar({
               type="button"
               onClick={() => onSelectBusiness(bt)}
               title={prof.tagline}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium whitespace-nowrap transition cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[12px] font-medium whitespace-nowrap cursor-pointer ${
                 active
-                  ? 'bg-white text-slate-950 font-semibold shadow-sm'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                  ? 'bg-slate-100 text-[#070a10] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.4)]'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
               }`}
             >
               {BUSINESS_ICONS[bt]}
@@ -172,103 +166,119 @@ export function TopBar({
           );
         })}
 
+        <div className="h-3.5 w-px bg-white/[0.08] mx-0.5 shrink-0" aria-hidden="true" />
+
         <button
           type="button"
           onClick={onOpenCustomBusiness}
           title={customProfile ? `编辑自定义业态：${customProfile.label}` : '输入任意业态名称和描述，由 AI 自动分析建模'}
-          className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[12px] font-medium whitespace-nowrap cursor-pointer ${
             businessType === 'custom'
-              ? 'bg-gradient-to-r from-violet-500 to-cyan-400 text-slate-950 shadow-sm'
-              : 'text-violet-300 hover:text-white hover:bg-violet-500/25 border border-violet-500/35'
+              ? 'bg-violet-500/22 text-violet-100 border border-violet-400/45 font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+              : 'text-violet-300/90 hover:text-violet-100 hover:bg-violet-500/12 border border-transparent'
           }`}
         >
-          <Wand2 className="w-3.5 h-3.5" />
-          <span>{businessType === 'custom' && customProfile ? customProfile.shortLabel : '+ 自定义'}</span>
+          <Wand2 className="w-3.5 h-3.5 shrink-0" />
+          <span>{businessType === 'custom' && customProfile ? customProfile.shortLabel : '自定义'}</span>
         </button>
       </div>
 
-      {/* Day Type (Workday / Holiday) + Weather Plan B + Live Status */}
-      <div className="flex items-center gap-1.5">
+      {/* Right: Day Type + Weather + Rain Plan B + Status */}
+      <div className="flex items-center gap-2 shrink-0">
+        {/* Workday / Holiday Toggle (Monochrome + subtle semantic dot) */}
         <div
           role="group"
           aria-label="潮汐日类型"
-          className="flex items-center gap-0.5 bg-slate-950/60 p-0.5 rounded-lg border border-slate-700/50"
+          className="segment-well flex items-center gap-0.5 p-0.5 rounded-lg"
         >
           <button
             type="button"
             onClick={() => onChangeDayType('workday')}
-            className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2 py-1 rounded-[6px] text-[11px] font-medium whitespace-nowrap cursor-pointer ${
               dayType === 'workday'
-                ? 'bg-amber-400 text-slate-950 font-bold'
-                : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                ? 'bg-white/[0.11] text-slate-50 font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
             }`}
           >
-            <Briefcase className="w-3 h-3" />
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                dayType === 'workday' ? 'bg-amber-400' : 'bg-slate-600'
+              }`}
+              aria-hidden="true"
+            />
             <span>工作日</span>
           </button>
           <button
             type="button"
             onClick={() => onChangeDayType('holiday')}
-            className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2 py-1 rounded-[6px] text-[11px] font-medium whitespace-nowrap cursor-pointer ${
               dayType === 'holiday'
-                ? 'bg-fuchsia-400 text-slate-950 font-bold'
-                : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                ? 'bg-white/[0.11] text-slate-50 font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
             }`}
           >
-            <CalendarHeart className="w-3 h-3" />
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                dayType === 'holiday' ? 'bg-violet-400' : 'bg-slate-600'
+              }`}
+              aria-hidden="true"
+            />
             <span>节假日</span>
           </button>
         </div>
 
-        {loading && (
-          <div className="flex items-center gap-1 text-[11px] text-cyan-300 px-1.5 py-1 rounded-lg bg-cyan-500/12 border border-cyan-500/30">
-            <Loader2 className="w-3 h-3 animate-spin" />
-          </div>
-        )}
-
-        <div className="hidden 2xl:flex items-center gap-1.5 text-xs px-2 py-1 rounded-lg bg-slate-950/60 border border-slate-700/50 text-slate-200">
-          {weather?.isRainy ? (
+        {/* Live Weather Readout */}
+        <div className="hidden 2xl:flex items-center gap-1.5 text-[11px] px-2 py-1 text-slate-300 whitespace-nowrap">
+          {loading ? (
+            <Loader2 className="w-3.5 h-3.5 text-sky-300 animate-spin" />
+          ) : weather?.isRainy ? (
             <CloudRain className="w-3.5 h-3.5 text-rose-400" />
           ) : (
-            <Sun className="w-3.5 h-3.5 text-amber-400" />
+            <Sun className="w-3.5 h-3.5 text-amber-300/90" />
           )}
-          <span className="tabular-nums">
+          <span className="font-mono-num">
             {weather ? `${weather.condition} ${weather.temperature}℃` : '同步中'}
           </span>
         </div>
 
+        {/* Rain Plan B Trigger */}
         <button
           type="button"
           onClick={() => onChangeWeatherMode(weatherMode === 'rain_storm' ? 'live' : 'rain_storm')}
           title="一键模拟暴雨天气切换室内避雨 Plan B"
-          className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer border whitespace-nowrap ${
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border whitespace-nowrap cursor-pointer ${
             weatherMode === 'rain_storm'
-              ? 'bg-rose-500 text-white border-rose-400 shadow-lg shadow-rose-500/30'
-              : 'bg-rose-500/12 text-rose-300 border-rose-500/35 hover:bg-rose-500/22'
+              ? 'bg-rose-500/20 text-rose-200 border-rose-400/50 shadow-[0_0_18px_-6px_rgba(251,113,133,0.6)] font-semibold'
+              : 'bg-white/[0.03] text-slate-300 border-white/[0.09] hover:border-rose-400/40 hover:text-rose-200 hover:bg-rose-500/10'
           }`}
         >
-          <CloudRain className="w-3.5 h-3.5" />
-          <span>{weatherMode === 'rain_storm' ? '避雨中' : '暴雨PlanB'}</span>
+          {weatherMode === 'rain_storm' ? (
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-rain-dot" aria-hidden="true" />
+          ) : (
+            <CloudRain className="w-3.5 h-3.5 text-slate-400" />
+          )}
+          <span>{weatherMode === 'rain_storm' ? '避雨模式' : '暴雨PlanB'}</span>
         </button>
 
+        {/* System Status & Config */}
         <button
           type="button"
           onClick={onOpenConfigHelp}
-          title="查看高德/千舆/DeepSeek 接入状态"
-          className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border transition cursor-pointer ${
-            allLiveReady
-              ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/22'
-              : partialReady
-                ? 'bg-amber-500/12 text-amber-300 border-amber-500/35 hover:bg-amber-500/22'
-                : 'bg-slate-800/70 text-slate-300 border-slate-600/50 hover:bg-slate-700'
-          }`}
+          title={allLiveReady ? '全部实时能力已接入' : '查看高德/千舆/DeepSeek 接入状态'}
+          aria-label="查看接口接入状态"
+          className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] text-slate-300 hover:text-slate-100 cursor-pointer"
         >
-          {allLiveReady ? (
-            <ShieldCheck className="w-3.5 h-3.5" />
-          ) : (
-            <AlertCircle className="w-3.5 h-3.5" />
-          )}
-          <Settings2 className="w-3 h-3 opacity-75" />
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              allLiveReady
+                ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]'
+                : partialReady
+                  ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.6)]'
+                  : 'bg-slate-500'
+            }`}
+            aria-hidden="true"
+          />
+          <Settings2 className="w-3.5 h-3.5 text-slate-400" />
         </button>
       </div>
     </header>

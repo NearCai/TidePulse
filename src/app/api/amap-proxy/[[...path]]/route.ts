@@ -21,7 +21,13 @@ export async function GET(
   }
 
   const securityCode = (process.env.AMAP_JS_SECURITY_CODE || '').trim();
-  const targetUrl = new URL(`https://restapi.amap.com/${subPath}`);
+  // 高德 JS API 2.0 官方反代分流规范：自定义样式与海外矢量瓦片须转发至对应上游
+  const upstreamBase = subPath.startsWith('v4/map/styles')
+    ? 'https://webapi.amap.com'
+    : subPath.startsWith('v3/vectormap')
+      ? 'https://fmap01.amap.com'
+      : 'https://restapi.amap.com';
+  const targetUrl = new URL(`${upstreamBase}/${subPath}`);
 
   req.nextUrl.searchParams.forEach((value, key) => {
     targetUrl.searchParams.append(key, value);

@@ -83,6 +83,7 @@ export default function HomePage() {
   const [flyTarget, setFlyTarget] = useState<{ lng: number; lat: number; zoom?: number; seq: number } | null>(null);
 
   // Drawer State
+  const [drawerOpen, setDrawerOpen] = useState(true);
   const [activeTab, setActiveTab] = useState<'plan' | 'copilot' | 'evidence'>('plan');
   const [insightsBySpotId, setInsightsBySpotId] = useState<Record<string, QianyuInsightResult>>({});
   const [loadingInsightSpotId, setLoadingInsightSpotId] = useState<string | null>(null);
@@ -92,7 +93,7 @@ export default function HomePage() {
       id: 'welcome',
       role: 'assistant',
       content:
-        '你好！我是「逐潮 · TidePulse」AI 空间调度官。你可以切换工作日/节假日潮汐、点击「+ 自定义」输入任意餐饮业态让 AI 帮你建模选点，或直接发指令联动左侧 3D 地图。',
+        '你好！我是「逐潮 · TidePulse」AI 空间调度官。你可以切换工作日/节假日潮汐、点击「自定义」输入任意餐饮业态让 AI 建模选点，或直接发指令联动左侧 3D 地图。',
     },
   ]);
   const [copilotLoading, setCopilotLoading] = useState(false);
@@ -223,6 +224,7 @@ export default function HomePage() {
     setRoiParams(res.profile.defaultRoi);
     setPinnedStops({});
     setActiveTab('plan');
+    setDrawerOpen(true);
     appendTelemetry([res.telemetry]);
   };
 
@@ -358,6 +360,7 @@ export default function HomePage() {
     const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', content: message };
     setChatMessages((prev) => [...prev, userMsg]);
     setActiveTab('copilot');
+    setDrawerOpen(true);
     setCopilotLoading(true);
     try {
       const res = await fetch('/api/copilot', {
@@ -428,6 +431,7 @@ export default function HomePage() {
           viewMode={viewMode}
           routeStrategy={routeStrategy}
           activeSlotId={activeSlotId}
+          drawerOpen={drawerOpen}
           insightsBySpotId={insightsBySpotId}
           flyTarget={flyTarget}
           onChangeHour={setSelectedHour}
@@ -436,39 +440,42 @@ export default function HomePage() {
           onToggleTraffic={() => setShowTraffic((v) => !v)}
           onChangeViewMode={setViewMode}
           onChangeRouteStrategy={setRouteStrategy}
+          onToggleDrawer={() => setDrawerOpen((v) => !v)}
           onSelectSlot={handleFocusSlot}
           onOpenPersonalMap={handleOpenPersonalMap}
           onExportMarkdown={handleExportMarkdown}
           onOpenConfigHelp={() => setConfigModalOpen(true)}
         />
 
-        <RightDrawer
-          activeTab={activeTab}
-          onChangeTab={setActiveTab}
-          schedule={schedule}
-          activeProfile={activeProfile}
-          roiParams={roiParams}
-          activeSlotId={activeSlotId}
-          pinnedStops={pinnedStops}
-          insightsBySpotId={insightsBySpotId}
-          loadingInsightSpotId={loadingInsightSpotId}
-          chatMessages={chatMessages}
-          copilotLoading={copilotLoading}
-          telemetryLog={telemetryLog}
-          onFocusSlot={handleFocusSlot}
-          onPinStop={(slotId, spotId) => setPinnedStops((prev) => ({ ...prev, [slotId]: spotId }))}
-          onResetPin={(slotId) =>
-            setPinnedStops((prev) => {
-              const next = { ...prev };
-              delete next[slotId];
-              return next;
-            })
-          }
-          onChangeRoi={setRoiParams}
-          onFetchInsight={handleFetchInsight}
-          onOpenCustomBusiness={() => setCustomModalOpen(true)}
-          onSendCopilot={handleSendCopilot}
-        />
+        {drawerOpen && (
+          <RightDrawer
+            activeTab={activeTab}
+            onChangeTab={setActiveTab}
+            schedule={schedule}
+            activeProfile={activeProfile}
+            roiParams={roiParams}
+            activeSlotId={activeSlotId}
+            pinnedStops={pinnedStops}
+            insightsBySpotId={insightsBySpotId}
+            loadingInsightSpotId={loadingInsightSpotId}
+            chatMessages={chatMessages}
+            copilotLoading={copilotLoading}
+            telemetryLog={telemetryLog}
+            onFocusSlot={handleFocusSlot}
+            onPinStop={(slotId, spotId) => setPinnedStops((prev) => ({ ...prev, [slotId]: spotId }))}
+            onResetPin={(slotId) =>
+              setPinnedStops((prev) => {
+                const next = { ...prev };
+                delete next[slotId];
+                return next;
+              })
+            }
+            onChangeRoi={setRoiParams}
+            onFetchInsight={handleFetchInsight}
+            onOpenCustomBusiness={() => setCustomModalOpen(true)}
+            onSendCopilot={handleSendCopilot}
+          />
+        )}
       </main>
 
       <CustomBusinessModal
@@ -491,43 +498,50 @@ export default function HomePage() {
         aria-labelledby="config-dialog-title"
         onClose={() => setConfigModalOpen(false)}
       >
-        <div className="glass-panel rounded-2xl border border-slate-600/70 shadow-2xl overflow-hidden text-slate-100">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-700/60 bg-slate-950/60">
-            <h1 id="config-dialog-title" className="text-base font-bold text-white flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-amber-400" />
-              <span>逐潮 · 实时能力接入状态（.env.local）</span>
-            </h1>
+        <div className="surface-modal rounded-2xl overflow-hidden text-slate-100">
+          <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-white/[0.07] bg-white/[0.015]">
+            <div>
+              <h1 id="config-dialog-title" className="text-[15px] font-semibold text-slate-50 flex items-center gap-2 tracking-tight">
+                <span className="w-6 h-6 rounded-md bg-emerald-500/14 border border-emerald-400/30 flex items-center justify-center shrink-0">
+                  <KeyRound className="w-3.5 h-3.5 text-emerald-300" />
+                </span>
+                <span>实时能力接入状态</span>
+              </h1>
+              <p className="text-[12px] text-slate-400 mt-1">
+                环境变量仅在服务端读取，不会下发或暴露密钥明文
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => setConfigModalOpen(false)}
               aria-label="关闭窗口"
-              className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+              className="p-1.5 rounded-lg hover:bg-white/[0.07] text-slate-400 hover:text-slate-100 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
-          <div className="p-5 space-y-3 text-xs">
+          <div className="p-5 space-y-2.5 text-[12px]">
             {[
               { name: 'AMAP_WEB_SERVICE_KEY', desc: '高德 Web 服务 API / v5 路况 / MCP 2.0 / 千舆 MCP', ok: Boolean(health?.amapWebService) },
               { name: 'NEXT_PUBLIC_AMAP_JS_KEY', desc: '高德 JS API 2.0 3D 建筑地图与路况图层', ok: Boolean(health?.amapJsKey) },
-              { name: 'AMAP_JS_SECURITY_CODE', desc: '高德 JS API 安全密钥（仅服务端安全反代注入）', ok: Boolean(health?.amapJsSecurity) },
+              { name: 'AMAP_JS_SECURITY_CODE', desc: '高德 JS API 安全密钥（服务端安全反代注入）', ok: Boolean(health?.amapJsSecurity) },
               { name: 'LLM_API_KEY', desc: `DeepSeek AI 调度官与业态分析（${health?.llmModel ?? 'deepseek-chat'}）`, ok: Boolean(health?.llmCopilot) },
             ].map((item) => (
               <div
                 key={item.name}
-                className="flex items-center justify-between gap-2 bg-slate-950/65 rounded-lg px-3 py-2.5 border border-slate-700/60"
+                className="flex items-center justify-between gap-3 bg-[#090d14] rounded-xl px-3.5 py-2.5 border border-white/[0.07]"
               >
-                <div>
-                  <div className="font-mono font-semibold text-white">{item.name}</div>
-                  <div className="text-slate-400 mt-0.5">{item.desc}</div>
+                <div className="min-w-0">
+                  <div className="font-mono-num font-medium text-slate-100">{item.name}</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">{item.desc}</div>
                 </div>
                 {item.ok ? (
-                  <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold shrink-0">
-                    <CheckCircle2 className="w-4 h-4" /> 已接入
+                  <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300 font-medium shrink-0 px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-400/25">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> 已接入
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-amber-400 font-semibold shrink-0">
-                    <XCircle className="w-4 h-4" /> 待填写
+                  <span className="inline-flex items-center gap-1 text-[11px] text-amber-300 font-medium shrink-0 px-2 py-0.5 rounded-md bg-amber-500/12 border border-amber-400/25">
+                    <XCircle className="w-3.5 h-3.5" /> 待填写
                   </span>
                 )}
               </div>

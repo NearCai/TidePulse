@@ -2,24 +2,52 @@
 
 :root {
   color-scheme: dark;
-  --bg-canvas: oklch(0.145 0.028 262);
-  --bg-surface: color-mix(in oklab, oklch(0.19 0.03 262) 86%, transparent);
-  --bg-card: color-mix(in oklab, oklch(0.225 0.032 260) 76%, transparent);
-  --bg-elevated: color-mix(in oklab, oklch(0.26 0.035 258) 88%, transparent);
-  --border-subtle: color-mix(in oklab, oklch(0.75 0.02 255) 16%, transparent);
-  --border-strong: color-mix(in oklab, oklch(0.78 0.06 215) 36%, transparent);
-  --brand-accent: oklch(0.78 0.14 202);
-  --accent-morning: oklch(0.78 0.16 74);
-  --accent-afternoon: oklch(0.76 0.13 206);
-  --accent-evening: oklch(0.68 0.21 304);
-  --accent-profit: oklch(0.74 0.16 158);
-  --accent-alert: oklch(0.66 0.22 14);
-  --focus-ring: oklch(0.84 0.14 200);
+
+  /* Tier 1–2: Obsidian Cartography surfaces */
+  --bg-canvas: #070a10;
+  --bg-canvas-oklch: oklch(0.13 0.014 255);
+  --bg-hud: rgba(11, 15, 23, 0.84);
+  --bg-drawer: rgba(11, 15, 22, 0.96);
+  --bg-modal: rgba(13, 18, 28, 0.96);
+  --bg-inset: rgba(6, 9, 15, 0.72);
+  --bg-card: #121824;
+  --bg-card-hover: #171f2e;
+  --bg-card-active: #172031;
+
+  /* Hairlines & inner specular rim light */
+  --border-hairline: rgba(255, 255, 255, 0.075);
+  --border-medium: rgba(255, 255, 255, 0.13);
+  --border-strong: rgba(56, 189, 248, 0.38);
+  --rim-light: inset 0 1px 0 0 rgba(255, 255, 255, 0.07);
+  --rim-light-strong: inset 0 1px 0 0 rgba(255, 255, 255, 0.11);
+
+  /* Text hierarchy */
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  /* Disciplined semantic accents (reserved for data & state) */
+  --brand-accent: #38bdf8;
+  --accent-morning: #f59e0b;
+  --accent-afternoon: #38bdf8;
+  --accent-evening: #a78bfa;
+  --accent-profit: #34d399;
+  --accent-alert: #fb7185;
+  --focus-ring: #7dd3fc;
+
+  /* Scrollbar tokens (3:1+ thumb vs track contrast) */
+  --scrollbar-thumb: rgba(148, 163, 184, 0.44);
+  --scrollbar-thumb-hover: rgba(186, 200, 219, 0.62);
+  --scrollbar-track: transparent;
+
+  --in-oklab: ;
   accent-color: var(--brand-accent);
 }
 
-* {
-  box-sizing: border-box;
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+  }
 }
 
 html,
@@ -28,7 +56,21 @@ body {
   margin: 0;
   padding: 0;
   background-color: var(--bg-canvas);
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+  background-color: var(--bg-canvas-oklch);
+  color: var(--text-primary);
+  font-family:
+    "SF Pro Text", "SF Pro Display", -apple-system, BlinkMacSystemFont,
+    "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei",
+    "Segoe UI", Roboto, sans-serif;
+  line-height: 1.45;
+  text-rendering: optimizeLegibility;
+}
+
+.font-mono-num {
+  font-family:
+    "SF Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular,
+    Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Native accessible focus indicator (WCAG 2.4.7 / 1.4.11) */
@@ -40,37 +82,44 @@ body {
 /* Tactile natural interactions */
 :where(button) {
   transition:
-    background-color 150ms ease-out,
-    border-color 150ms ease-out,
-    color 150ms ease-out,
+    background-color 140ms ease-out,
+    border-color 140ms ease-out,
+    color 140ms ease-out,
     box-shadow 150ms ease-out,
-    scale 140ms ease-out;
+    scale 130ms ease-out;
 }
 
 :where(button:not(:disabled)):active {
-  scale: 0.97;
+  scale: 0.975;
 }
 
-/* Scroll stability & sleek dark scrollbars */
+/* Scroll stability & standard dark scrollbars */
 .scroll-region {
   overflow-y: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: color-mix(in oklab, oklch(0.7 0.02 255) 28%, transparent);
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in oklab, oklch(0.75 0.04 220) 48%, transparent);
+@supports not (scrollbar-color: auto) {
+  .scroll-region {
+    scrollbar-width: auto;
+  }
+  .scroll-region::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .scroll-region::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  .scroll-region::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  .scroll-region::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
 }
 
 /* Container queries for right drawer */
@@ -90,26 +139,152 @@ body {
   }
 }
 
-/* Glass surfaces */
-.glass-panel {
-  background: var(--bg-surface);
-  backdrop-filter: blur(20px) saturate(135%);
-  -webkit-backdrop-filter: blur(20px) saturate(135%);
-  border: 1px solid var(--border-subtle);
+/* Obsidian Cartography layered surfaces */
+.hud-panel {
+  background: var(--bg-hud);
+  backdrop-filter: blur(18px) saturate(125%);
+  -webkit-backdrop-filter: blur(18px) saturate(125%);
+  border: 1px solid var(--border-hairline);
+  box-shadow:
+    var(--rim-light),
+    0 10px 30px -12px rgba(0, 0, 0, 0.72),
+    0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
-.glass-card {
+.drawer-surface {
+  background: var(--bg-drawer);
+  border-color: var(--border-hairline);
+  box-shadow: -12px 0 36px -18px rgba(0, 0, 0, 0.75);
+}
+
+.surface-card {
   background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  box-shadow: inset 0 1px 0 0 color-mix(in oklab, white 6%, transparent);
+  border: 1px solid var(--border-hairline);
+  box-shadow:
+    var(--rim-light),
+    0 2px 8px -4px rgba(0, 0, 0, 0.5);
 }
 
-.glass-card-active {
-  background: color-mix(in oklab, var(--bg-elevated) 92%, oklch(0.65 0.14 206) 8%);
+.surface-card:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-medium);
+}
+
+.surface-card-active {
+  background: color-mix(in oklab, var(--bg-card-active) 94%, #38bdf8 6%);
   border: 1px solid var(--border-strong);
   box-shadow:
-    inset 0 1px 0 0 color-mix(in oklab, white 10%, transparent),
-    0 12px 32px -12px color-mix(in oklab, oklch(0.76 0.13 206) 35%, transparent);
+    var(--rim-light-strong),
+    0 12px 28px -14px rgba(56, 189, 248, 0.32),
+    0 4px 12px -4px rgba(0, 0, 0, 0.65);
+}
+
+.surface-modal {
+  background: var(--bg-modal);
+  backdrop-filter: blur(22px) saturate(130%);
+  -webkit-backdrop-filter: blur(22px) saturate(130%);
+  border: 1px solid var(--border-medium);
+  box-shadow:
+    var(--rim-light-strong),
+    0 28px 80px -20px rgba(0, 0, 0, 0.88),
+    0 8px 24px -8px rgba(0, 0, 0, 0.6);
+}
+
+@supports (corner-shape: squircle) {
+  .hud-panel,
+  .surface-card,
+  .surface-card-active,
+  .surface-modal {
+    corner-shape: squircle;
+  }
+}
+
+/* Segmented control wells */
+.segment-well {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+/* Map edge vignette to blend Amap darkblue seamlessly into Obsidian chrome */
+.map-vignette {
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, transparent 62%, rgba(7, 10, 16, 0.52) 100%),
+    linear-gradient(to bottom, rgba(7, 10, 16, 0.42) 0%, transparent 10%, transparent 82%, rgba(7, 10, 16, 0.62) 100%);
+}
+
+/* Hairline tactical range slider */
+input[type="range"].obsidian-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].obsidian-range::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 9999px;
+  background: linear-gradient(to right var(--in-oklab), rgba(56, 189, 248, 0.55), rgba(148, 163, 184, 0.24));
+}
+
+input[type="range"].obsidian-range::-moz-range-track {
+  height: 3px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.28);
+}
+
+input[type="range"].obsidian-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -5px;
+  border-radius: 9999px;
+  background: #f1f5f9;
+  border: 2px solid #070a10;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.7), 0 2px 6px rgba(0, 0, 0, 0.65);
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+input[type="range"].obsidian-range:hover::-webkit-slider-thumb {
+  transform: scale(1.14);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.26), 0 2px 8px rgba(0, 0, 0, 0.75);
+}
+
+input[type="range"].obsidian-range::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 9999px;
+  background: #f1f5f9;
+  border: 2px solid #070a10;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.7);
+}
+
+/* CSS Anchor Positioning for Route Strategy Popover */
+#strategy-trigger {
+  anchor-name: --strategy-anchor;
+}
+
+#strategy-popover {
+  position: fixed;
+  position-anchor: --strategy-anchor;
+  inset: auto;
+  top: calc(anchor(bottom) + 8px);
+  right: anchor(right);
+  margin: 0;
+}
+
+@supports not (anchor-name: --a) {
+  #strategy-popover {
+    position: fixed;
+    inset: auto;
+    top: 108px;
+    right: 492px;
+    margin: 0;
+  }
 }
 
 /* Modern native <dialog> & [popover] top-layer transitions */
@@ -118,19 +293,19 @@ dialog:modal {
   background: transparent;
   padding: 0;
   border: none;
-  max-width: min(92vw, 700px);
+  max-width: min(92vw, 680px);
   width: 100%;
   color: inherit;
   margin: auto;
 }
 
 dialog::backdrop {
-  background-color: color-mix(in oklab, black 0%, transparent);
+  background-color: color-mix(in oklab, #03050a 0%, transparent);
   backdrop-filter: blur(0px);
   overflow: hidden;
   overscroll-behavior: contain;
   transition-property: background-color, backdrop-filter, display, overlay;
-  transition-duration: 0.28s;
+  transition-duration: 0.24s;
   transition-timing-function: ease-out;
   transition-behavior: allow-discrete;
 }
@@ -139,52 +314,51 @@ dialog,
 [popover] {
   opacity: 0;
   transition-property: opacity, transform, display, overlay;
-  transition-duration: 0.26s;
-  transition-timing-function: ease-out;
-  transition-timing-function: linear(0, 0.45 18%, 1.04 42%, 0.99 68%, 1);
+  transition-duration: 0.2s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   transition-behavior: allow-discrete;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   dialog,
   [popover] {
-    transform: scale(0.95) translateY(6px);
+    transform: scale(0.96) translateY(-4px);
   }
 }
 
 dialog[open],
-[popover]:is(:popover-open, .\:popover-open) {
+[popover]:where(:popover-open, .\:popover-open) {
   opacity: 1;
 }
 
 @starting-style {
   dialog[open],
-  [popover]:is(:popover-open, .\:popover-open) {
+  [popover]:where(:popover-open, .\:popover-open) {
     opacity: 0;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   dialog[open],
-  [popover]:is(:popover-open, .\:popover-open) {
+  [popover]:where(:popover-open, .\:popover-open) {
     transform: scale(1) translateY(0);
   }
   @starting-style {
     dialog[open],
-    [popover]:is(:popover-open, .\:popover-open) {
-      transform: scale(0.95) translateY(6px);
+    [popover]:where(:popover-open, .\:popover-open) {
+      transform: scale(0.96) translateY(-4px);
     }
   }
 }
 
 dialog[open]::backdrop {
-  background-color: color-mix(in oklab, oklch(0.08 0.02 260) 76%, transparent);
-  backdrop-filter: blur(8px);
+  background-color: rgba(3, 5, 10, 0.72);
+  backdrop-filter: blur(10px);
 }
 
 @starting-style {
   dialog[open]::backdrop {
-    background-color: color-mix(in oklab, black 0%, transparent);
+    background-color: rgba(3, 5, 10, 0);
     backdrop-filter: blur(0px);
   }
 }
@@ -193,7 +367,7 @@ dialog[open] {
   display: block;
 }
 
-[popover]:is(:popover-open, .\:popover-open) {
+[popover]:where(:popover-open, .\:popover-open) {
   display: block;
 }
 
@@ -209,9 +383,6 @@ dialog[open] {
   dialog::backdrop {
     transition-duration: 0.08s;
   }
-  .animate-pulse-ring {
-    animation: none !important;
-  }
 }
 
 /* Native <details> summary polish */
@@ -223,52 +394,55 @@ details > summary::-webkit-details-marker {
   display: none;
 }
 
-/* Progressive enhancement fallback for accent-color range inputs */
-@supports not (accent-color: var(--brand-accent)) {
-  input[type="range"] {
-    -webkit-appearance: none;
-    appearance: none;
-    background: transparent;
-  }
-  input[type="range"]::-webkit-slider-runnable-track {
-    height: 6px;
-    border-radius: 9999px;
-    background: #334155;
-  }
-  input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 14px;
-    height: 14px;
-    margin-top: -4px;
-    border-radius: 9999px;
-    background: #22d3ee;
-  }
-}
-
+/* Subtle pulsing ring for focused markers (opt-in motion only) */
 @keyframes pulseRing {
   0% {
     transform: scale(0.92);
-    opacity: 0.72;
+    opacity: 0.65;
   }
   70% {
-    transform: scale(1.24);
-    opacity: 0.1;
+    transform: scale(1.22);
+    opacity: 0.08;
   }
   100% {
-    transform: scale(1.3);
+    transform: scale(1.28);
     opacity: 0;
   }
 }
 
 .animate-pulse-ring {
-  animation: pulseRing 2.8s ease-out infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pulseRing 2.8s ease-out infinite;
+  }
+}
+
+/* Rain alert soft beacon */
+@keyframes rainPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.animate-rain-dot {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: rainPulse 1.8s ease-in-out infinite;
+  }
+}
+
+/* Amap dark logo/scale quiet styling */
+.amap-scale-text {
+  color: #94a3b8 !important;
 }
 
 @media (forced-colors: active) {
-  .glass-panel,
-  .glass-card,
-  .glass-card-active {
+  .hud-panel,
+  .drawer-surface,
+  .surface-card,
+  .surface-card-active,
+  .surface-modal {
     border: 1px solid CanvasText;
   }
 }

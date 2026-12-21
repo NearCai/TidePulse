@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#070B14',
+  themeColor: '#070A10',
   colorScheme: 'dark',
 };
 
@@ -22,7 +22,7 @@ export default function RootLayout({
       <head>
         <meta name="color-scheme" content="dark" />
       </head>
-      <body className="bg-[var(--bg-canvas)] text-slate-100 antialiased overflow-hidden selection:bg-cyan-500/30 selection:text-cyan-100">
+      <body className="bg-[var(--bg-canvas)] text-slate-100 antialiased overflow-hidden selection:bg-sky-400/25 selection:text-sky-100">
         {children}
       </body>
     </html>
