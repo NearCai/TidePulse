@@ -24,6 +24,12 @@ export function PersonalMapModal({ open, loading, result, onClose }: PersonalMap
 
   useEffect(() => {
     const dialog = dialogRef.current;
+    if (!dialog) return;
+    dialog.setAttribute('closedby', 'any');
+  }, []);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
     if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return;
 
     let pressedOutside = false;
@@ -50,7 +56,6 @@ export function PersonalMapModal({ open, loading, result, onClose }: PersonalMap
   return (
     <dialog
       ref={dialogRef}
-      {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby="personal-map-title"
       onClose={onClose}
     >

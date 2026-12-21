@@ -18,11 +18,12 @@ import {
   Radar,
   TrafficCone,
   CheckCircle2,
+  Wand2,
 } from 'lucide-react';
-import { BUSINESS_PROFILES, VENUE_TYPE_LABEL } from '@/data/presets';
+import { VENUE_TYPE_LABEL } from '@/data/presets';
 import {
   ApiTelemetryItem,
-  BusinessType,
+  BusinessProfile,
   QianyuInsightResult,
   RoiParams,
   ScheduleResponse,
@@ -42,7 +43,7 @@ interface RightDrawerProps {
   activeTab: 'plan' | 'copilot' | 'evidence';
   onChangeTab: (tab: 'plan' | 'copilot' | 'evidence') => void;
   schedule: ScheduleResponse | null;
-  businessType: BusinessType;
+  activeProfile: BusinessProfile;
   roiParams: RoiParams;
   activeSlotId: TimeSlotId | null;
   pinnedStops: Partial<Record<TimeSlotId, string>>;
@@ -56,6 +57,7 @@ interface RightDrawerProps {
   onResetPin: (slotId: TimeSlotId) => void;
   onChangeRoi: (next: RoiParams) => void;
   onFetchInsight: (spotId: string, includeIsochrone?: boolean) => void;
+  onOpenCustomBusiness: () => void;
   onSendCopilot: (message: string) => void;
 }
 
@@ -67,8 +69,8 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
 };
 
 const QUICK_PROMPTS = [
+  '周末节假日出摊路线怎么调整？',
   '如果下午突发暴雨怎么切室内 Plan B？',
-  '把晚间点位换成竞品更少的蓝海点',
   '开启实时路况并切换为少红绿灯路线',
   '绘制早高峰 15 分钟步行等时圈',
 ];
@@ -108,7 +110,7 @@ export function RightDrawer({
   activeTab,
   onChangeTab,
   schedule,
-  businessType,
+  activeProfile,
   roiParams,
   activeSlotId,
   pinnedStops,
@@ -122,10 +124,11 @@ export function RightDrawer({
   onResetPin,
   onChangeRoi,
   onFetchInsight,
+  onOpenCustomBusiness,
   onSendCopilot,
 }: RightDrawerProps) {
   const [draftMsg, setDraftMsg] = useState('');
-  const profile = BUSINESS_PROFILES[businessType];
+  const profile = activeProfile;
 
   const handleSend = (e: FormEvent) => {
     e.preventDefault();
@@ -168,6 +171,59 @@ export function RightDrawer({
         {/* TAB 1: PLAN & ROI */}
         {activeTab === 'plan' && schedule && (
           <>
+            {/* Day-type Badge + AI Custom Business Strategy Card */}
+            {schedule.activeProfile.aiStrategyAdvice ? (
+              <div className="rounded-xl p-3 bg-gradient-to-br from-violet-950/60 to-cyan-950/40 border border-violet-400/40 text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-violet-200">
+                    <Wand2 className="w-3.5 h-3.5 text-violet-300" />
+                    <span>AI 业态解析 · {schedule.activeProfile.label}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenCustomBusiness}
+                    className="text-[10px] text-cyan-300 hover:underline cursor-pointer shrink-0"
+                  >
+                    重新编辑
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5 text-[10px]">
+                  <span className="px-1.5 py-0.5 rounded bg-slate-900/70 text-amber-200 border border-amber-500/30">
+                    高德竞品词：{schedule.activeProfile.competitorKeyword}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-slate-900/70 text-cyan-200 border border-cyan-500/30">
+                    {schedule.dayType === 'holiday' ? '周末/节假日潮汐' : '工作日潮汐'}
+                  </span>
+                </div>
+                {schedule.activeProfile.targetAudienceHint && (
+                  <div className="text-[11px] text-slate-300">
+                    目标客群：{schedule.activeProfile.targetAudienceHint}
+                  </div>
+                )}
+                <p className="text-[11px] text-violet-50 leading-relaxed">
+                  {schedule.activeProfile.aiStrategyAdvice}
+                </p>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between text-[11px] px-2.5 py-1.5 rounded-lg bg-slate-950/50 border border-slate-700/40">
+                <span className="text-slate-300">
+                  当前口径：
+                  <strong className={schedule.dayType === 'holiday' ? 'text-fuchsia-300' : 'text-amber-300'}>
+                    {schedule.dayType === 'holiday' ? '周末 / 节假日潮汐' : '工作日通勤潮汐'}
+                  </strong>
+                  <span className="text-slate-500 mx-1.5">·</span>
+                  <span>{schedule.activeProfile.label}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenCustomBusiness}
+                  className="text-violet-300 hover:text-violet-200 cursor-pointer shrink-0"
+                >
+                  自定义业态
+                </button>
+              </div>
+            )}
+
             {schedule.stops.map((st) => {
               const isFocused = activeSlotId === st.slotId;
               const isPinned = Boolean(pinnedStops[st.slotId]);

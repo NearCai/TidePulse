@@ -28,6 +28,7 @@ import {
   Compass,
 } from 'lucide-react';
 import { TIME_SLOTS } from '@/data/presets';
+import { getAdjustedHourlyTidal } from '@/lib/engine/scheduler';
 import {
   CandidateSpot,
   HealthStatus,
@@ -283,9 +284,9 @@ export function AmapSandbox({
       }
     }
 
-    // 2. 全城候选点动态潮汐光晕圈
+    // 2. 全城候选点动态潮汐光晕圈（实时按工作日/节假日系数缩放）
     for (const spot of schedule.allCandidates) {
-      const tidalVal = spot.tidalProfile[selectedHour] ?? 30;
+      const tidalVal = getAdjustedHourlyTidal(spot, selectedHour, schedule.dayType);
       const isSelected = schedule.stops.some((s) => s.spot.id === spot.id);
       const radius = Math.round(180 + tidalVal * (isSelected ? 7.2 : 3.8));
       const fillColor = spot.indoorCapable
@@ -481,7 +482,7 @@ export function AmapSandbox({
 
           {schedule.allCandidates.map((spot) => {
             const p = project(spot.lng, spot.lat);
-            const tidalVal = spot.tidalProfile[selectedHour] ?? 30;
+            const tidalVal = getAdjustedHourlyTidal(spot, selectedHour, schedule.dayType);
             const selectedStop = schedule.stops.find((s) => s.spot.id === spot.id);
             const size = Math.round(28 + tidalVal * (selectedStop ? 1.15 : 0.65));
             const glowColor = selectedStop
@@ -650,7 +651,7 @@ export function AmapSandbox({
           </button>
           <button
             type="button"
-            {...({ popovertarget: 'strategy-popover' } as Record<string, string>)}
+            popoverTarget="strategy-popover"
             className="px-2 py-1 rounded-lg text-[11px] font-medium text-cyan-300 hover:bg-slate-800/80 flex items-center gap-1 cursor-pointer"
             title="高德驾车 v5 路线策略"
           >
@@ -664,7 +665,7 @@ export function AmapSandbox({
         {/* Native HTML Popover for Route Strategy (top layer, zero z-index hacks) */}
         <div
           id="strategy-popover"
-          {...({ popover: 'auto' } as Record<string, string>)}
+          popover="auto"
           className="glass-panel rounded-xl p-2.5 w-56 shadow-2xl border border-slate-600/60 text-slate-100 m-auto"
         >
           <div className="flex items-center gap-1.5 px-1.5 pb-2 mb-1.5 border-b border-slate-700/60 text-[11px] font-semibold text-cyan-300">

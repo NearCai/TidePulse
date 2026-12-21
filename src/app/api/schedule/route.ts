@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { BUSINESS_PROFILES, PRESET_CITIES } from '@/data/presets';
+import { PRESET_CITIES } from '@/data/presets';
 import {
   discoverCityCandidates,
   enrichCompetitorsForSpots,
@@ -8,12 +8,24 @@ import {
   getCityWeather,
   getDrivingRouteEdge,
 } from '@/lib/amap/webApi';
-import { buildDailySchedule, RouteEdge, routeEdgeKey } from '@/lib/engine/scheduler';
-import { ApiTelemetryItem, CandidateSpot, RouteStrategy, ScheduleResponse, TimeSlotId } from '@/types/popup';
+import { buildDailySchedule, resolveBusinessProfile, RouteEdge, routeEdgeKey } from '@/lib/engine/scheduler';
+import {
+  ApiTelemetryItem,
+  BusinessProfile,
+  CandidateSpot,
+  DayType,
+  RouteStrategy,
+  ScheduleResponse,
+  TimeSlotId,
+} from '@/types/popup';
 
 const RequestSchema = z.object({
   city: z.string().min(1).max(40).default('上海'),
-  businessType: z.enum(['coffee_truck', 'trunk_market', 'brand_popup', 'night_food']).default('coffee_truck'),
+  businessType: z
+    .enum(['coffee_truck', 'trunk_market', 'brand_popup', 'night_food', 'custom'])
+    .default('coffee_truck'),
+  customProfile: z.any().optional(),
+  dayType: z.enum(['workday', 'holiday']).default('workday'),
   weatherMode: z.enum(['live', 'clear', 'rain_storm']).default('live'),
   routeStrategy: z.enum(['32', '38', '33', '34']).default('32'),
   roiParams: z
@@ -46,9 +58,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid request', details: parsed.error.flatten() }, { status: 400 });
     }
 
-    const { businessType, weatherMode, routeStrategy, roiParams, pinnedStops } = parsed.data;
+    const { businessType, weatherMode, routeStrategy, roiParams, pinnedStops, dayType } = parsed.data;
+    const customProfile =
+      businessType === 'custom' && parsed.data.customProfile?.venueAffinity
+        ? (parsed.data.customProfile as BusinessProfile)
+        : undefined;
+    const profile = resolveBusinessProfile(businessType, customProfile);
     const cityName = normalizeCityName(parsed.data.city);
-    const profile = BUSINESS_PROFILES[businessType];
     const preset = PRESET_CITIES[cityName];
     const telemetry: ApiTelemetryItem[] = [];
 
@@ -81,16 +97,17 @@ export async function POST(req: NextRequest) {
     telemetry.push(weatherRes.telemetry, compRes.telemetry);
     candidates = compRes.spots;
 
-    // 第一轮：全局三段联合最优（含防折返惩罚）
+    // 第一轮：全局三段联合最优（含工作日/节假日系数与防折返惩罚）
     const firstPass = buildDailySchedule({
       candidates,
       businessType,
+      customProfile,
+      dayType: dayType as DayType,
       weather: weatherRes.weather,
       roiParams,
       pinnedStops: pinnedStops as Partial<Record<TimeSlotId, string>>,
     });
 
-    // 为选出的 早→午、午→晚 两段调用高德驾车 v5（含真实 TMC 分段拥堵与红绿灯数）
     const [m, a, e] = firstPass.stops;
     const routeLookup = new Map<string, RouteEdge>();
     if (m && a && e) {
@@ -103,10 +120,11 @@ export async function POST(req: NextRequest) {
       telemetry.push(edgeMA.telemetry, edgeAE.telemetry);
     }
 
-    // 使用真实路网距离/耗时/路况回填并执行最终确定性重算
     const finalPass = buildDailySchedule({
       candidates,
       businessType,
+      customProfile,
+      dayType: dayType as DayType,
       weather: weatherRes.weather,
       roiParams,
       pinnedStops: pinnedStops as Partial<Record<TimeSlotId, string>>,
@@ -119,6 +137,8 @@ export async function POST(req: NextRequest) {
       center,
       isPresetCity: Boolean(preset),
       businessType,
+      activeProfile: finalPass.activeProfile,
+      dayType: finalPass.dayType,
       routeStrategy: routeStrategy as RouteStrategy,
       routeQuality: finalPass.routeQuality,
       weather: weatherRes.weather,

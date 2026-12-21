@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { fetchQianyuSpotInsight } from '@/lib/amap/qianyuClient';
-import { CandidateSpot } from '@/types/popup';
+import { BusinessProfile, CandidateSpot } from '@/types/popup';
 
 const Schema = z.object({
   spot: z.any(),
-  businessType: z.enum(['coffee_truck', 'trunk_market', 'brand_popup', 'night_food']).default('coffee_truck'),
+  businessType: z
+    .enum(['coffee_truck', 'trunk_market', 'brand_popup', 'night_food', 'custom'])
+    .default('coffee_truck'),
+  customProfile: z.any().optional(),
+  dayType: z.enum(['workday', 'holiday']).optional().default('workday'),
   includeIsochrone: z.boolean().optional().default(false),
 });
 
@@ -20,7 +24,11 @@ export async function POST(req: NextRequest) {
     const insight = await fetchQianyuSpotInsight(
       parsed.data.spot as CandidateSpot,
       parsed.data.businessType,
-      { includeIsochrone: parsed.data.includeIsochrone }
+      {
+        includeIsochrone: parsed.data.includeIsochrone,
+        dayType: parsed.data.dayType,
+        customProfile: parsed.data.customProfile as BusinessProfile | undefined,
+      }
     );
     return NextResponse.json(insight);
   } catch (err) {

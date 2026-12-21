@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUSINESS_PROFILES, PRESET_CITIES } from '@/data/presets';
 import { buildDailySchedule, computeBacktrackPenalty, scoreCandidateForSlot } from '@/lib/engine/scheduler';
-import { CandidateSpot } from '@/types/popup';
+import { BusinessProfile, CandidateSpot } from '@/types/popup';
 
 describe('deterministic popup scheduling engine', () => {
   const shanghai = PRESET_CITIES['上海'];
@@ -67,15 +67,16 @@ describe('deterministic popup scheduling engine', () => {
     expect(highTicket.kpis.totalNetProfit).toBeGreaterThan(lowTicket.kpis.totalNetProfit);
   });
 
-  it('increases competitionPenalty and lowers totalScore when competitorCount increases', () => {
+  it('increases competitionPenalty smoothly and lowers totalScore when competitorCount increases', () => {
     const baseSpot = shanghai.spots[0];
-    const crowdedSpot = { ...baseSpot, competitorCount: baseSpot.competitorCount + 6 };
+    const crowdedSpot = { ...baseSpot, competitorCount: baseSpot.competitorCount + 12 };
     const profile = BUSINESS_PROFILES.coffee_truck;
 
-    const s1 = scoreCandidateForSlot(baseSpot, 'morning', profile, false, 0);
-    const s2 = scoreCandidateForSlot(crowdedSpot, 'morning', profile, false, 0);
+    const s1 = scoreCandidateForSlot(baseSpot, 'morning', profile, false, 0, 'workday');
+    const s2 = scoreCandidateForSlot(crowdedSpot, 'morning', profile, false, 0, 'workday');
 
     expect(s2.competitionPenalty).toBeGreaterThan(s1.competitionPenalty);
+    expect(s2.competitionPenalty).toBeLessThanOrEqual(18);
     expect(s2.totalScore).toBeLessThan(s1.totalScore);
   });
 
@@ -150,5 +151,56 @@ describe('deterministic popup scheduling engine', () => {
     expect(['极佳', '合理']).toContain(cdRes.routeQuality.rating);
     expect(shRes.routeQuality.zigzagRatio).toBeGreaterThan(0);
     expect(shRes.routeQuality.zigzagRatio).toBeLessThanOrEqual(1);
+  });
+
+  it('shifts away from office_hub during holiday mode and updates 24h tidal curve', () => {
+    const workdayRes = buildDailySchedule({
+      candidates: shanghai.spots,
+      businessType: 'coffee_truck',
+      dayType: 'workday',
+      weather: clearWeather,
+    });
+    const holidayRes = buildDailySchedule({
+      candidates: shanghai.spots,
+      businessType: 'coffee_truck',
+      dayType: 'holiday',
+      weather: clearWeather,
+    });
+
+    expect(workdayRes.stops[0].spot.venueType).toBe('office_hub');
+    expect(holidayRes.stops[0].spot.venueType).not.toBe('office_hub');
+    expect(holidayRes.hourlyTidal[9].morningSpot).not.toBe(workdayRes.hourlyTidal[9].morningSpot);
+    expect(holidayRes.dayType).toBe('holiday');
+  });
+
+  it('applies custom AI business profile weights, unit, and strategy advice', () => {
+    const customProfile: BusinessProfile = {
+      ...BUSINESS_PROFILES.coffee_truck,
+      id: 'custom',
+      label: '手工现烤贝果车',
+      shortLabel: '贝果车',
+      stockUnit: '个',
+      competitorKeyword: '贝果|烘焙|面包',
+      aiStrategyAdvice: '早间锚定写字楼早餐刚需，午后切向文艺街区卖礼盒装。',
+      defaultRoi: {
+        avgTicket: 32,
+        grossMargin: 0.68,
+        maxDailyStock: 180,
+        fixedDailyCost: 520,
+        costPerKm: 4.5,
+      },
+    };
+
+    const res = buildDailySchedule({
+      candidates: shanghai.spots,
+      businessType: 'custom',
+      customProfile,
+      weather: clearWeather,
+    });
+
+    expect(res.activeProfile.label).toBe('手工现烤贝果车');
+    expect(res.activeProfile.stockUnit).toBe('个');
+    expect(res.kpis.totalStock).toBeLessThanOrEqual(180);
+    expect(res.evidence.businessLayer[0]).toContain('手工现烤贝果车');
   });
 });

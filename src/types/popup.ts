@@ -2,7 +2,12 @@ export type BusinessType =
   | 'coffee_truck'
   | 'trunk_market'
   | 'brand_popup'
-  | 'night_food';
+  | 'night_food'
+  | 'custom';
+
+export type PresetBusinessType = Exclude<BusinessType, 'custom'>;
+
+export type DayType = 'workday' | 'holiday';
 
 export type TimeSlotId = 'morning' | 'afternoon' | 'evening';
 
@@ -45,6 +50,9 @@ export interface BusinessProfile {
   defaultRoi: RoiParams;
   baseConversionRate: Record<TimeSlotId, number>;
   venueAffinity: Record<TimeSlotId, Record<VenueType, number>>; // 0.2 - 1.0
+  customDescription?: string;
+  aiStrategyAdvice?: string;
+  targetAudienceHint?: string;
 }
 
 export interface CompetitorPoint {
@@ -81,7 +89,7 @@ export interface CandidateSpot {
 export interface ScoreBreakdown {
   tidalScore: number;         // 0 - 45
   audienceFitScore: number;   // 0 - 25
-  competitionPenalty: number; // 0 - 20
+  competitionPenalty: number; // 0 - 18
   transferPenalty: number;    // 0 - 15
   weatherAdjustment: number;  // -28 to +12
   totalScore: number;         // 0 - 100
@@ -139,7 +147,8 @@ export interface ApiTelemetryItem {
     | 'geocode'
     | 'mcp_personal_map'
     | 'qianyu_mcp'
-    | 'llm_copilot';
+    | 'llm_copilot'
+    | 'llm_business_analyzer';
   label: string;
   status: 'live' | 'cached' | 'fallback';
   latencyMs: number;
@@ -203,6 +212,8 @@ export interface ScheduleResponse {
   center: [number, number];
   isPresetCity: boolean;
   businessType: BusinessType;
+  activeProfile: BusinessProfile;
+  dayType: DayType;
   routeStrategy: RouteStrategy;
   routeQuality: RouteQuality;
   weather: WeatherSnapshot;
@@ -219,8 +230,9 @@ export interface ScheduleResponse {
 export type MapCommand =
   | { type: 'fly_to'; lng: number; lat: number; zoom?: number; slotId?: TimeSlotId }
   | { type: 'set_weather'; weatherMode: WeatherMode }
+  | { type: 'set_day_type'; dayType: DayType }
   | { type: 'set_city'; city: string }
-  | { type: 'set_business'; businessType: BusinessType }
+  | { type: 'set_business'; businessType: PresetBusinessType }
   | { type: 'set_route_strategy'; strategy: RouteStrategy }
   | { type: 'toggle_traffic'; show: boolean }
   | { type: 'fetch_isochrone'; slotId: TimeSlotId }
@@ -236,6 +248,13 @@ export interface CopilotResponse {
   suggestedFollowUps: string[];
   mode: 'live_llm' | 'rule_fallback';
   model: string;
+  telemetry: ApiTelemetryItem;
+}
+
+export interface AnalyzeBusinessResponse {
+  profile: BusinessProfile;
+  reasoning: string;
+  mode: 'live_llm' | 'rule_fallback';
   telemetry: ApiTelemetryItem;
 }
 

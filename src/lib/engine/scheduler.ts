@@ -3,8 +3,10 @@ import {
   BusinessProfile,
   BusinessType,
   CandidateSpot,
+  DayType,
   EvidenceTrace,
   HourlyTidalPoint,
+  PresetBusinessType,
   RoiParams,
   RouteQuality,
   ScheduledStop,
@@ -13,6 +15,7 @@ import {
   StopFinancials,
   TimeSlotId,
   TmcSegment,
+  VenueType,
   WeatherSnapshot,
 } from '@/types/popup';
 
@@ -26,6 +29,74 @@ function round1(value: number): number {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+export function resolveBusinessProfile(
+  businessType: BusinessType,
+  customProfile?: BusinessProfile
+): BusinessProfile {
+  if (businessType === 'custom' && customProfile) {
+    return customProfile;
+  }
+  const key: PresetBusinessType =
+    businessType === 'custom' ? 'coffee_truck' : businessType;
+  return BUSINESS_PROFILES[key];
+}
+
+/**
+ * 工作日 / 周末节假日分载体潮汐修正系数
+ * - 工作日：写字楼与地铁枢纽早晚高峰爆发，公园露营偏低
+ * - 节假日：写字楼大幅空置(0.38)，滨水公园/文创园/夜市/商场全面爆发
+ */
+export function getDayTypeMultiplier(
+  venueType: VenueType,
+  dayType: DayType,
+  hour?: number
+): number {
+  if (dayType === 'workday') {
+    switch (venueType) {
+      case 'office_hub':
+        return hour !== undefined && hour >= 7 && hour <= 14 ? 1.15 : 1.05;
+      case 'metro_plaza':
+        return hour !== undefined && ((hour >= 7 && hour <= 10) || (hour >= 17 && hour <= 20)) ? 1.12 : 1.0;
+      case 'park_waterfront':
+        return 0.78;
+      case 'creative_park':
+        return 0.92;
+      case 'night_market':
+        return 0.92;
+      case 'mall_atrium':
+        return 0.95;
+    }
+  } else {
+    switch (venueType) {
+      case 'office_hub':
+        return 0.38;
+      case 'metro_plaza':
+        return 0.85;
+      case 'park_waterfront':
+        return 1.28;
+      case 'creative_park':
+        return 1.24;
+      case 'night_market':
+        return 1.22;
+      case 'mall_atrium':
+        return 1.2;
+    }
+  }
+}
+
+/**
+ * 按工作日/节假日修正后的某点位单小时潮汐热度（0 - 100）
+ */
+export function getAdjustedHourlyTidal(
+  spot: CandidateSpot,
+  hour: number,
+  dayType: DayType = 'workday'
+): number {
+  const base = spot.tidalProfile[hour] ?? 30;
+  const mult = getDayTypeMultiplier(spot.venueType, dayType, hour);
+  return round1(clamp(base * mult, 0, 100));
 }
 
 /**
@@ -53,11 +124,15 @@ export function estimateDriveMinutes(distanceKm: number): number {
 }
 
 /**
- * 计算某点位在指定时段内的平均潮汐指数（0 - 100）
+ * 计算某点位在指定时段与工作日/节假日模式下的平均潮汐指数（0 - 100）
  */
-export function getSlotTidalIndex(spot: CandidateSpot, slotId: TimeSlotId): number {
+export function getSlotTidalIndex(
+  spot: CandidateSpot,
+  slotId: TimeSlotId,
+  dayType: DayType = 'workday'
+): number {
   const slotMeta = TIME_SLOTS.find((s) => s.id === slotId)!;
-  const vals = slotMeta.hours.map((h) => spot.tidalProfile[h] ?? 40);
+  const vals = slotMeta.hours.map((h) => getAdjustedHourlyTidal(spot, h, dayType));
   const sum = vals.reduce((acc, v) => acc + v, 0);
   return round1(sum / vals.length);
 }
@@ -77,11 +152,9 @@ export function computeBacktrackPenalty(
   const zigzagRatio = totalKm <= 0.5 ? 1 : round2(clamp(dME / totalKm, 0, 1));
 
   let penalty = 0;
-  // 总路程超过 26km 按超距扣分，避免早晚跨半个城市空驶
   if (totalKm > 26) {
     penalty += (totalKm - 26) * 0.45;
   }
-  // 明显往返折返（起点到终点直达远小于经午后绕行）施加额外折返惩罚
   if (totalKm > 8 && zigzagRatio < 0.42) {
     penalty += (0.42 - zigzagRatio) * 34;
   }
@@ -94,23 +167,29 @@ export function computeBacktrackPenalty(
 }
 
 /**
- * 确定性单点评分算子（零随机）
+ * 确定性单点评分算子（零随机 + 平滑对数竞品饱和曲线）
  */
 export function scoreCandidateForSlot(
   spot: CandidateSpot,
   slotId: TimeSlotId,
   profile: BusinessProfile,
   weatherIsRainy: boolean,
-  transferDurationMin: number
+  transferDurationMin: number,
+  dayType: DayType = 'workday'
 ): ScoreBreakdown {
-  const avgTidal = getSlotTidalIndex(spot, slotId);
+  const avgTidal = getSlotTidalIndex(spot, slotId, dayType);
   const tidalScore = round1(clamp((avgTidal / 100) * 45, 0, 45));
 
   const affinity = profile.venueAffinity[slotId][spot.venueType] ?? 0.5;
   const audienceFitScore = round1(clamp(affinity * 25, 0, 25));
 
+  // 对数平滑竞品惩罚：竞品越多扣分仍严格单调递增，但高密度一线城市（20+）不会被一刀切打穿
   const competitionPenalty = round1(
-    clamp(spot.competitorCount * profile.competitionPenaltyPerSpot, 0, 20)
+    clamp(
+      Math.log2(spot.competitorCount + 1) * 3.1 * (profile.competitionPenaltyPerSpot / 1.4),
+      0,
+      18
+    )
   );
 
   // 转场 10 分钟内无惩罚，超过部分每分钟扣 0.38 分，上限 15
@@ -134,7 +213,7 @@ export function scoreCandidateForSlot(
       );
     }
   } else if (spot.indoorCapable) {
-    weatherAdjustment = -2;
+    weatherAdjustment = dayType === 'holiday' ? 2 : -2;
   }
 
   const rawTotal =
@@ -162,9 +241,10 @@ export function computeStopFinancials(
   roiParams: RoiParams,
   transferKm: number,
   weatherIsRainy: boolean,
-  stockScale = 1
+  stockScale = 1,
+  dayType: DayType = 'workday'
 ): StopFinancials {
-  const avgTidal = getSlotTidalIndex(spot, slotId);
+  const avgTidal = getSlotTidalIndex(spot, slotId, dayType);
   const slotWeight = slotId === 'morning' ? 0.3 : slotId === 'afternoon' ? 0.36 : 0.34;
   const weatherTrafficFactor = weatherIsRainy
     ? spot.indoorCapable
@@ -176,7 +256,8 @@ export function computeStopFinancials(
     spot.baseTraffic * slotWeight * (avgTidal / 85) * weatherTrafficFactor
   );
 
-  const competitionRetention = clamp(1 - spot.competitorCount * 0.025, 0.62, 1.0);
+  // 对数衰减保留率：避免高密商圈折减过猛
+  const competitionRetention = clamp(1 - Math.log2(spot.competitorCount + 1) * 0.06, 0.68, 1.0);
   const affinity = profile.venueAffinity[slotId][spot.venueType] ?? 0.6;
   const effectiveConversion =
     profile.baseConversionRate[slotId] *
@@ -220,6 +301,8 @@ export interface RouteEdge {
 export interface BuildScheduleOptions {
   candidates: CandidateSpot[];
   businessType: BusinessType;
+  customProfile?: BusinessProfile;
+  dayType?: DayType;
   weather: WeatherSnapshot;
   roiParams?: Partial<RoiParams>;
   pinnedStops?: Partial<Record<TimeSlotId, string>>;
@@ -237,8 +320,11 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
   hourlyTidal: HourlyTidalPoint[];
   evidence: EvidenceTrace;
   roiParams: RoiParams;
+  activeProfile: BusinessProfile;
+  dayType: DayType;
 } {
-  const profile = BUSINESS_PROFILES[options.businessType];
+  const dayType: DayType = options.dayType ?? 'workday';
+  const profile = resolveBusinessProfile(options.businessType, options.customProfile);
   const roiParams: RoiParams = {
     ...profile.defaultRoi,
     ...(options.roiParams ?? {}),
@@ -251,12 +337,7 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
 
   const getEdge = (prev: CandidateSpot | null, curr: CandidateSpot): RouteEdge => {
     if (!prev) {
-      return {
-        distanceKm: 0,
-        durationMin: 0,
-        polyline: [],
-        source: 'estimated',
-      };
+      return { distanceKm: 0, durationMin: 0, polyline: [], source: 'estimated' };
     }
     const existing = routeLookup.get(routeEdgeKey(prev.id, curr.id));
     if (existing) return existing;
@@ -272,7 +353,6 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
     };
   };
 
-  // 为每个时段预选 Top-6 候选（若锁定则固定为锁定点）
   const getPoolForSlot = (slotId: TimeSlotId): CandidateSpot[] => {
     const pinnedId = pinnedStops[slotId];
     if (pinnedId) {
@@ -281,8 +361,8 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
     }
     return [...candidates]
       .sort((a, b) => {
-        const sa = scoreCandidateForSlot(a, slotId, profile, weatherIsRainy, 0).totalScore;
-        const sb = scoreCandidateForSlot(b, slotId, profile, weatherIsRainy, 0).totalScore;
+        const sa = scoreCandidateForSlot(a, slotId, profile, weatherIsRainy, 0, dayType).totalScore;
+        const sb = scoreCandidateForSlot(b, slotId, profile, weatherIsRainy, 0, dayType).totalScore;
         return sb - sa || a.id.localeCompare(b.id);
       })
       .slice(0, 6);
@@ -292,7 +372,6 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
   const aPool = getPoolForSlot('afternoon');
   const ePool = getPoolForSlot('evening');
 
-  // 全局 (m, a, e) 三段联合最优搜索 + 防折返惩罚
   let bestCombo: {
     m: CandidateSpot;
     a: CandidateSpot;
@@ -302,15 +381,15 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
   } | null = null;
 
   for (const m of mPool) {
-    const sm = scoreCandidateForSlot(m, 'morning', profile, weatherIsRainy, 0).totalScore;
+    const sm = scoreCandidateForSlot(m, 'morning', profile, weatherIsRainy, 0, dayType).totalScore;
     for (const a of aPool) {
       if (a.id === m.id && candidates.length >= 2) continue;
       const edgeMA = getEdge(m, a);
-      const sa = scoreCandidateForSlot(a, 'afternoon', profile, weatherIsRainy, edgeMA.durationMin).totalScore;
+      const sa = scoreCandidateForSlot(a, 'afternoon', profile, weatherIsRainy, edgeMA.durationMin, dayType).totalScore;
       for (const e of ePool) {
         if ((e.id === m.id || e.id === a.id) && candidates.length >= 3) continue;
         const edgeAE = getEdge(a, e);
-        const se = scoreCandidateForSlot(e, 'evening', profile, weatherIsRainy, edgeAE.durationMin).totalScore;
+        const se = scoreCandidateForSlot(e, 'evening', profile, weatherIsRainy, edgeAE.durationMin, dayType).totalScore;
         const { penalty } = computeBacktrackPenalty(m, a, e);
         const jointScore = sm + sa + se - penalty;
 
@@ -335,7 +414,7 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
     const spot = chosenTuple[idx] ?? candidates[0];
     const pinnedId = pinnedStops[slotMeta.id];
     const edge = getEdge(prevSpot, spot);
-    const score = scoreCandidateForSlot(spot, slotMeta.id, profile, weatherIsRainy, edge.durationMin);
+    const score = scoreCandidateForSlot(spot, slotMeta.id, profile, weatherIsRainy, edge.durationMin, dayType);
 
     const usedOthers = new Set(chosenTuple.filter((_, i) => i !== idx).map((s) => s.id));
     const alternatives = candidates
@@ -347,7 +426,8 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
           slotMeta.id,
           profile,
           weatherIsRainy,
-          altEdge.durationMin
+          altEdge.durationMin,
+          dayType
         );
         return {
           spot: alt,
@@ -359,7 +439,9 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
             profile,
             roiParams,
             altEdge.distanceKm,
-            weatherIsRainy
+            weatherIsRainy,
+            1,
+            dayType
           ).netProfit,
         };
       })
@@ -373,18 +455,9 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
       planBNote = `当前为降雨天气，但该点位为露天场景（已按锁定或候选池约束保留），建议备好防雨棚或切换室内点。`;
     }
 
-    return {
-      slotMeta,
-      spot,
-      pinned: Boolean(pinnedId && spot.id === pinnedId),
-      score,
-      edge,
-      alternatives,
-      planBNote,
-    };
+    return { slotMeta, spot, pinned: Boolean(pinnedId && spot.id === pinnedId), score, edge, alternatives, planBNote };
   });
 
-  // 财务备货统一等比缩放，确保合计严格 <= maxDailyStock
   const draftFinancials = rawStops.map((rs) =>
     computeStopFinancials(
       rs.spot,
@@ -394,7 +467,8 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
       roiParams,
       rs.edge.distanceKm,
       weatherIsRainy,
-      1.35
+      1.35,
+      dayType
     )
   );
   const rawTotalStock = draftFinancials.reduce((sum, f) => sum + f.estimatedOrders, 0);
@@ -461,7 +535,6 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
     indoorStopsCount: stops.filter((s) => s.spot.indoorCapable).length,
   };
 
-  // 计算路线合理性评级（基于真实总转场里程与起终点直达比）
   const [mStop, , eStop] = stops;
   const directME =
     mStop && eStop ? haversineKm([mStop.spot.lng, mStop.spot.lat], [eStop.spot.lng, eStop.spot.lat]) : 0;
@@ -484,29 +557,30 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
           : `当前组合存在一定往返折返（顺路度 ${Math.round(zigzagRatio * 100)}%），建议点击某段切换更顺路的备选点。`,
   };
 
+  // 按工作日/节假日修正后的 24 小时综合潮汐曲线
   const [mSpot, aSpot, eSpot] = stops;
   const hourlyTidal: HourlyTidalPoint[] = Array.from({ length: 24 }, (_, hour) => {
-    const mVal = mSpot?.spot.tidalProfile[hour] ?? 0;
-    const aVal = aSpot?.spot.tidalProfile[hour] ?? 0;
-    const eVal = eSpot?.spot.tidalProfile[hour] ?? 0;
+    const mVal = mSpot ? getAdjustedHourlyTidal(mSpot.spot, hour, dayType) : 0;
+    const aVal = aSpot ? getAdjustedHourlyTidal(aSpot.spot, hour, dayType) : 0;
+    const eVal = eSpot ? getAdjustedHourlyTidal(eSpot.spot, hour, dayType) : 0;
     let activeSlot: TimeSlotId | 'off' = 'off';
     let combined = Math.round(Math.max(mVal, aVal, eVal) * 0.45);
     if (TIME_SLOTS[0].hours.includes(hour)) {
       activeSlot = 'morning';
-      combined = mVal;
+      combined = Math.round(mVal);
     } else if (TIME_SLOTS[1].hours.includes(hour)) {
       activeSlot = 'afternoon';
-      combined = aVal;
+      combined = Math.round(aVal);
     } else if (TIME_SLOTS[2].hours.includes(hour)) {
       activeSlot = 'evening';
-      combined = eVal;
+      combined = Math.round(eVal);
     }
     return {
       hour,
       label: `${String(hour).padStart(2, '0')}:00`,
-      morningSpot: mVal,
-      afternoonSpot: aVal,
-      eveningSpot: eVal,
+      morningSpot: Math.round(mVal),
+      afternoonSpot: Math.round(aVal),
+      eveningSpot: Math.round(eVal),
       combined,
       activeSlot,
     };
@@ -514,25 +588,27 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
 
   const anyLiveCompetitor = candidates.some((c) => c.competitorSource === 'live');
   const anyLiveRoute = stops.some((s) => s.routeSource === 'live');
+  const dayLabel = dayType === 'holiday' ? '周末/节假日潮汐模式' : '工作日通勤潮汐模式';
+
   const dataLayer: EvidenceTrace['dataLayer'] = [
+    {
+      label: '潮汐日类型与业态',
+      value: `${dayLabel} · 「${profile.label}」${options.businessType === 'custom' ? '（AI 自定义）' : ''}`,
+      source: options.businessType === 'custom' ? 'live' : 'preset',
+    },
     {
       label: '城市天气与应急模式',
       value: `${options.weather.city} · ${options.weather.condition} ${options.weather.temperature}℃${options.weather.isRainy ? '（触发避雨模式）' : ''}`,
       source: options.weather.source,
     },
     {
-      label: '候选空间锚点池',
-      value: `共评估 ${candidates.length} 个合法商业载体（含 ${candidates.filter((c) => c.indoorCapable).length} 个室内避雨 Plan B）`,
-      source: anyLiveCompetitor ? 'live' : 'preset',
-    },
-    {
       label: '同业竞品密度扫描（500m）',
-      value: `搜索关键词「${profile.competitorKeyword}」，平均竞品 ${round1(candidates.reduce((s, c) => s + c.competitorCount, 0) / Math.max(1, candidates.length))} 家`,
+      value: `关键词「${profile.competitorKeyword}」，平均竞品 ${round1(candidates.reduce((s, c) => s + c.competitorCount, 0) / Math.max(1, candidates.length))} 家（对数平滑折减）`,
       source: anyLiveCompetitor ? 'live' : 'preset',
     },
     {
       label: '早→午→晚高德路网与合理性',
-      value: `总转场 ${kpis.totalTransferKm} km / ${kpis.totalTransferMin} 分钟 · 路线评级：${routeQuality.rating}（顺路度 ${Math.round(routeQuality.zigzagRatio * 100)}%）`,
+      value: `总转场 ${kpis.totalTransferKm} km / ${kpis.totalTransferMin} 分钟 · 评级：${routeQuality.rating}（顺路度 ${Math.round(routeQuality.zigzagRatio * 100)}%）`,
       source: anyLiveRoute ? 'live' : 'preset',
     },
   ];
@@ -540,17 +616,20 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
   const computeLayer: EvidenceTrace['computeLayer'] = stops.map((st) => ({
     slotId: st.slotId,
     slotLabel: `${st.slotLabel} · ${st.spot.name}`,
-    formula: '联合目标 = Σ(20 + 潮汐分 + 客群契合 - 竞品折减 - 转场折减 + 天气修正) - 折返惩罚',
+    formula: '联合目标 = Σ(20 + 潮汐分[含日类型系数] + 客群契合 - 对数竞品折减 - 转场折减 + 天气修正) - 折返惩罚',
     inputs: `20 + ${st.score.tidalScore} + ${st.score.audienceFitScore} - ${st.score.competitionPenalty} - ${st.score.transferPenalty} + (${st.score.weatherAdjustment})`,
     result: `${st.score.totalScore} 分 ｜ 建议备货 ${st.financials.recommendedStock}${profile.stockUnit} ｜ 预估净利 ¥${st.financials.netProfit}`,
   }));
 
   const businessLayer: string[] = [
+    ...(profile.aiStrategyAdvice ? [`AI 业态策略（${profile.label}）：${profile.aiStrategyAdvice}`] : []),
     routeQuality.note,
+    dayType === 'holiday'
+      ? `周末/节假日模式下，写字楼热度下调至 38%，引擎已主动将客流重心迁移至滨水公园、文创街区、夜市及商场中庭。`
+      : `工作日模式下，引擎强化早间写字楼/科技园与地铁商业广场的刚需通勤权重，捕捉午后休闲与晚间夜市波峰。`,
     weatherIsRainy
-      ? `受降雨/暴雨影响，调度引擎自动将露天点位替换为 ${kpis.indoorStopsCount}/3 个室内避雨商业载体，避免露天客流断崖下跌。`
-      : `晴好天气下，路线串联「${VENUE_TYPE_LABEL[stops[0].spot.venueType]} → ${VENUE_TYPE_LABEL[stops[1].spot.venueType]} → ${VENUE_TYPE_LABEL[stops[2].spot.venueType]}」，精准吃满三波潮汐高峰。`,
-    `全天备货严格控制在上限 ${roiParams.maxDailyStock}${profile.stockUnit} 内（实际分配 ${kpis.totalStock}${profile.stockUnit}），预计营收 ¥${kpis.totalRevenue}、净利 ¥${kpis.totalNetProfit}。`,
+      ? `受降雨/暴雨影响，调度引擎自动启用 ${kpis.indoorStopsCount}/3 个室内避雨商业载体。`
+      : `晴好天气串联「${VENUE_TYPE_LABEL[stops[0].spot.venueType]} → ${VENUE_TYPE_LABEL[stops[1].spot.venueType]} → ${VENUE_TYPE_LABEL[stops[2].spot.venueType]}」，全天备货控制在 ${kpis.totalStock}/${roiParams.maxDailyStock}${profile.stockUnit}。`,
   ];
 
   return {
@@ -558,11 +637,9 @@ export function buildDailySchedule(options: BuildScheduleOptions): {
     kpis,
     routeQuality,
     hourlyTidal,
-    evidence: {
-      dataLayer,
-      computeLayer,
-      businessLayer,
-    },
+    evidence: { dataLayer, computeLayer, businessLayer },
     roiParams,
+    activeProfile: profile,
+    dayType,
   };
 }

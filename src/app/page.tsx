@@ -3,17 +3,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, XCircle, X, KeyRound } from 'lucide-react';
 import { AmapSandbox } from '@/components/AmapSandbox';
+import { CustomBusinessModal } from '@/components/CustomBusinessModal';
 import { PersonalMapModal } from '@/components/PersonalMapModal';
 import { ChatMessage, RightDrawer } from '@/components/RightDrawer';
 import { TopBar } from '@/components/TopBar';
 import { BUSINESS_PROFILES, TIME_SLOT_MAP } from '@/data/presets';
 import {
+  AnalyzeBusinessResponse,
   ApiTelemetryItem,
+  BusinessProfile,
   BusinessType,
   CopilotResponse,
+  DayType,
   HealthStatus,
   MapCommand,
   PersonalMapResult,
+  PresetBusinessType,
   QianyuInsightResult,
   RoiParams,
   RouteStrategy,
@@ -23,7 +28,8 @@ import {
 } from '@/types/popup';
 
 function buildMarkdownReport(schedule: ScheduleResponse): string {
-  const prof = BUSINESS_PROFILES[schedule.businessType];
+  const prof = schedule.activeProfile;
+  const dayLabel = schedule.dayType === 'holiday' ? '周末/节假日' : '工作日';
   const rows = schedule.stops
     .map(
       (s, i) =>
@@ -42,7 +48,8 @@ function buildMarkdownReport(schedule: ScheduleResponse): string {
   return (
     `# 逐潮 TidePulse · 今日出摊执行单\n\n` +
     `- **城市**：${schedule.city}\n` +
-    `- **业态**：${prof.label}\n` +
+    `- **潮汐日类型**：${dayLabel}\n` +
+    `- **业态**：${prof.label}${prof.customDescription ? `（${prof.customDescription}）` : ''}\n` +
     `- **路线评级**：${schedule.routeQuality.rating}（顺路度 ${Math.round(schedule.routeQuality.zigzagRatio * 100)}%）\n` +
     `- **天气**：${schedule.weather.condition} ${schedule.weather.temperature}℃${schedule.weather.isRainy ? '（已启用暴雨避雨 Plan B）' : ''}\n` +
     `- **全天汇总**：预估净利 **¥${schedule.kpis.totalNetProfit}** ｜ 总营收 ¥${schedule.kpis.totalRevenue} ｜ 总备货 ${schedule.kpis.totalStock}${prof.stockUnit} ｜ 总转场 ${schedule.kpis.totalTransferKm} km / ${schedule.kpis.totalTransferMin} 分钟\n\n` +
@@ -56,6 +63,8 @@ function buildMarkdownReport(schedule: ScheduleResponse): string {
 export default function HomePage() {
   const [city, setCity] = useState('上海');
   const [businessType, setBusinessType] = useState<BusinessType>('coffee_truck');
+  const [customProfile, setCustomProfile] = useState<BusinessProfile | null>(null);
+  const [dayType, setDayType] = useState<DayType>('workday');
   const [weatherMode, setWeatherMode] = useState<WeatherMode>('live');
   const [routeStrategy, setRouteStrategy] = useState<RouteStrategy>('32');
   const [roiParams, setRoiParams] = useState<RoiParams>(BUSINESS_PROFILES.coffee_truck.defaultRoi);
@@ -83,17 +92,23 @@ export default function HomePage() {
       id: 'welcome',
       role: 'assistant',
       content:
-        '你好！我是「逐潮 · TidePulse」AI 空间调度官。我可以帮你动态切换城市、模拟暴雨 Plan B、切换高德 v5 路况策略、触发千舆 15 分钟步行等时圈，并直接联动左侧 3D 地图。',
+        '你好！我是「逐潮 · TidePulse」AI 空间调度官。你可以切换工作日/节假日潮汐、点击「+ 自定义」输入任意餐饮业态让 AI 帮你建模选点，或直接发指令联动左侧 3D 地图。',
     },
   ]);
   const [copilotLoading, setCopilotLoading] = useState(false);
 
   // Modals
+  const [customModalOpen, setCustomModalOpen] = useState(false);
   const [personalMapOpen, setPersonalMapOpen] = useState(false);
   const [personalMapLoading, setPersonalMapLoading] = useState(false);
   const [personalMapResult, setPersonalMapResult] = useState<PersonalMapResult | null>(null);
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const configDialogRef = useRef<HTMLDialogElement>(null);
+
+  const activeProfile: BusinessProfile =
+    businessType === 'custom' && customProfile
+      ? customProfile
+      : BUSINESS_PROFILES[businessType === 'custom' ? 'coffee_truck' : businessType];
 
   const appendTelemetry = useCallback((items: ApiTelemetryItem[]) => {
     setTelemetryLog((prev) => [...items, ...prev].slice(0, 50));
@@ -109,11 +124,11 @@ export default function HomePage() {
   useEffect(() => {
     const dialog = configDialogRef.current;
     if (!dialog) return;
+    dialog.setAttribute('closedby', 'any');
     if (configModalOpen && !dialog.open) dialog.showModal();
     else if (!configModalOpen && dialog.open) dialog.close();
   }, [configModalOpen]);
 
-  // Fallback light dismiss for config dialog
   useEffect(() => {
     const dialog = configDialogRef.current;
     if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return;
@@ -136,6 +151,8 @@ export default function HomePage() {
     async (opts: {
       city: string;
       businessType: BusinessType;
+      customProfile: BusinessProfile | null;
+      dayType: DayType;
       weatherMode: WeatherMode;
       routeStrategy: RouteStrategy;
       roiParams: RoiParams;
@@ -146,7 +163,10 @@ export default function HomePage() {
         const res = await fetch('/api/schedule', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(opts),
+          body: JSON.stringify({
+            ...opts,
+            customProfile: opts.businessType === 'custom' ? opts.customProfile : undefined,
+          }),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as ScheduleResponse;
@@ -163,10 +183,19 @@ export default function HomePage() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      fetchSchedule({ city, businessType, weatherMode, routeStrategy, roiParams, pinnedStops });
+      fetchSchedule({
+        city,
+        businessType,
+        customProfile,
+        dayType,
+        weatherMode,
+        routeStrategy,
+        roiParams,
+        pinnedStops,
+      });
     }, 180);
     return () => clearTimeout(timer);
-  }, [city, businessType, weatherMode, routeStrategy, roiParams, pinnedStops, fetchSchedule]);
+  }, [city, businessType, customProfile, dayType, weatherMode, routeStrategy, roiParams, pinnedStops, fetchSchedule]);
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -182,10 +211,19 @@ export default function HomePage() {
     setFlyTarget(null);
   };
 
-  const handleSelectBusiness = (bt: BusinessType) => {
+  const handleSelectBusiness = (bt: PresetBusinessType) => {
     setBusinessType(bt);
     setRoiParams(BUSINESS_PROFILES[bt].defaultRoi);
     setPinnedStops({});
+  };
+
+  const handleCustomAnalyzed = (res: AnalyzeBusinessResponse) => {
+    setCustomProfile(res.profile);
+    setBusinessType('custom');
+    setRoiParams(res.profile.defaultRoi);
+    setPinnedStops({});
+    setActiveTab('plan');
+    appendTelemetry([res.telemetry]);
   };
 
   const handleFocusSlot = (slotId: TimeSlotId) => {
@@ -207,7 +245,7 @@ export default function HomePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          orgName: `逐潮 · ${schedule.city}${BUSINESS_PROFILES[schedule.businessType].shortLabel}路线`,
+          orgName: `逐潮 · ${schedule.city}${schedule.activeProfile.shortLabel}路线`,
           stops: schedule.stops,
         }),
       });
@@ -228,7 +266,7 @@ export default function HomePage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `逐潮_${schedule.city}_出摊执行单.md`;
+    a.download = `逐潮_${schedule.city}_${schedule.activeProfile.shortLabel}_执行单.md`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -241,7 +279,13 @@ export default function HomePage() {
       const res = await fetch('/api/qianyu-insight', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ spot, businessType, includeIsochrone }),
+        body: JSON.stringify({
+          spot,
+          businessType,
+          customProfile: businessType === 'custom' ? customProfile : undefined,
+          dayType,
+          includeIsochrone,
+        }),
       });
       const data = (await res.json()) as QianyuInsightResult;
       setInsightsBySpotId((prev) => ({ ...prev, [spotId]: data }));
@@ -265,6 +309,10 @@ export default function HomePage() {
           break;
         case 'set_weather':
           setWeatherMode(cmd.weatherMode);
+          break;
+        case 'set_day_type':
+          setDayType(cmd.dayType);
+          setPinnedStops({});
           break;
         case 'set_city':
           handleSelectCity(cmd.city);
@@ -352,12 +400,19 @@ export default function HomePage() {
       <TopBar
         city={city}
         businessType={businessType}
+        customProfile={customProfile}
+        dayType={dayType}
         weatherMode={weatherMode}
         weather={schedule?.weather}
         health={health}
         loading={loading}
         onSelectCity={handleSelectCity}
         onSelectBusiness={handleSelectBusiness}
+        onOpenCustomBusiness={() => setCustomModalOpen(true)}
+        onChangeDayType={(dt) => {
+          setDayType(dt);
+          setPinnedStops({});
+        }}
         onChangeWeatherMode={setWeatherMode}
         onOpenConfigHelp={() => setConfigModalOpen(true)}
       />
@@ -391,7 +446,7 @@ export default function HomePage() {
           activeTab={activeTab}
           onChangeTab={setActiveTab}
           schedule={schedule}
-          businessType={businessType}
+          activeProfile={activeProfile}
           roiParams={roiParams}
           activeSlotId={activeSlotId}
           pinnedStops={pinnedStops}
@@ -411,9 +466,18 @@ export default function HomePage() {
           }
           onChangeRoi={setRoiParams}
           onFetchInsight={handleFetchInsight}
+          onOpenCustomBusiness={() => setCustomModalOpen(true)}
           onSendCopilot={handleSendCopilot}
         />
       </main>
+
+      <CustomBusinessModal
+        open={customModalOpen}
+        city={city}
+        initialProfile={customProfile}
+        onClose={() => setCustomModalOpen(false)}
+        onAnalyzed={handleCustomAnalyzed}
+      />
 
       <PersonalMapModal
         open={personalMapOpen}
@@ -424,7 +488,6 @@ export default function HomePage() {
 
       <dialog
         ref={configDialogRef}
-        {...({ closedby: 'any' } as Record<string, string>)}
         aria-labelledby="config-dialog-title"
         onClose={() => setConfigModalOpen(false)}
       >
@@ -448,7 +511,7 @@ export default function HomePage() {
               { name: 'AMAP_WEB_SERVICE_KEY', desc: '高德 Web 服务 API / v5 路况 / MCP 2.0 / 千舆 MCP', ok: Boolean(health?.amapWebService) },
               { name: 'NEXT_PUBLIC_AMAP_JS_KEY', desc: '高德 JS API 2.0 3D 建筑地图与路况图层', ok: Boolean(health?.amapJsKey) },
               { name: 'AMAP_JS_SECURITY_CODE', desc: '高德 JS API 安全密钥（仅服务端安全反代注入）', ok: Boolean(health?.amapJsSecurity) },
-              { name: 'LLM_API_KEY', desc: `DeepSeek AI 调度官（${health?.llmModel ?? 'deepseek-chat'}）`, ok: Boolean(health?.llmCopilot) },
+              { name: 'LLM_API_KEY', desc: `DeepSeek AI 调度官与业态分析（${health?.llmModel ?? 'deepseek-chat'}）`, ok: Boolean(health?.llmCopilot) },
             ].map((item) => (
               <div
                 key={item.name}

@@ -1,4 +1,4 @@
-import { BusinessProfile, BusinessType, CandidateSpot, TimeSlotId, TimeSlotMeta } from '@/types/popup';
+import { BusinessProfile, CandidateSpot, PresetBusinessType, TimeSlotId, TimeSlotMeta } from '@/types/popup';
 
 export const TIME_SLOTS: TimeSlotMeta[] = [
   {
@@ -48,7 +48,14 @@ export const VENUE_TYPE_LABEL: Record<string, string> = {
   metro_plaza: '地铁商业广场',
 };
 
-export const BUSINESS_PROFILES: Record<BusinessType, BusinessProfile> = {
+export const PRESET_BUSINESS_KEYS: PresetBusinessType[] = [
+  'coffee_truck',
+  'trunk_market',
+  'brand_popup',
+  'night_food',
+];
+
+export const BUSINESS_PROFILES: Record<PresetBusinessType, BusinessProfile> = {
   coffee_truck: {
     id: 'coffee_truck',
     label: '移动咖啡车',

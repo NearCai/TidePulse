@@ -1,8 +1,9 @@
-import { BUSINESS_PROFILES, VENUE_TYPE_LABEL } from '@/data/presets';
+import { VENUE_TYPE_LABEL } from '@/data/presets';
 import { cacheGet, cacheSet, makeTelemetryId } from '@/lib/amap/cache';
 import { callAmapMcpTool } from '@/lib/amap/mcpClient';
 import { getWebServiceKey } from '@/lib/amap/webApi';
-import { BusinessType, CandidateSpot, QianyuInsightResult } from '@/types/popup';
+import { resolveBusinessProfile } from '@/lib/engine/scheduler';
+import { BusinessProfile, BusinessType, CandidateSpot, DayType, QianyuInsightResult } from '@/types/popup';
 
 const DEFAULT_QIANYU_MCP_URL = 'https://aicloud.amap.com/rest/api/qianyu/mcp';
 
@@ -10,12 +11,21 @@ export function getQianyuMcpUrl(): string {
   return (process.env.QIANYU_MCP_URL || DEFAULT_QIANYU_MCP_URL).trim();
 }
 
-function getDateDaysAgo(daysAgo: number): string {
-  const d = new Date(Date.now() - daysAgo * 86400 * 1000);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}${m}${day}`;
+function getRecentMatchingDate(dayType: DayType = 'workday'): string {
+  // 满足千舆 T-2 截止约束，自动选取最近一个真实工作日或周末日
+  for (let offset = 3; offset <= 12; offset++) {
+    const d = new Date(Date.now() - offset * 86400 * 1000);
+    const dow = d.getDay(); // 0=周日, 6=周六
+    const isWeekend = dow === 0 || dow === 6;
+    if ((dayType === 'holiday' && isWeekend) || (dayType === 'workday' && !isWeekend)) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}${m}${day}`;
+    }
+  }
+  const d = new Date(Date.now() - 3 * 86400 * 1000);
+  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -149,9 +159,8 @@ function buildApproximateWalkIsochrone(lng: number, lat: number): [number, numbe
 
 function buildSpatialFallbackInsight(
   spot: CandidateSpot,
-  businessType: BusinessType
+  profile: BusinessProfile
 ): Omit<QianyuInsightResult, 'source' | 'telemetry'> {
-  const profile = BUSINESS_PROFILES[businessType];
   const indexed = spot.tidalProfile.map((val, hour) => ({ val, hour }));
   indexed.sort((a, b) => b.val - a.val);
   const topHours = indexed
@@ -201,11 +210,13 @@ function buildSpatialFallbackInsight(
 export async function fetchQianyuSpotInsight(
   spot: CandidateSpot,
   businessType: BusinessType,
-  options?: { includeIsochrone?: boolean }
+  options?: { includeIsochrone?: boolean; dayType?: DayType; customProfile?: BusinessProfile }
 ): Promise<QianyuInsightResult> {
   const started = Date.now();
   const includeIso = Boolean(options?.includeIsochrone);
-  const cacheKey = `qianyu:v2:${spot.city}:${spot.id}:${businessType}:${includeIso ? 'iso' : 'std'}`;
+  const dayType: DayType = options?.dayType ?? 'workday';
+  const profile = resolveBusinessProfile(businessType, options?.customProfile);
+  const cacheKey = `qianyu:v3:${spot.city}:${spot.id}:${profile.label}:${dayType}:${includeIso ? 'iso' : 'std'}`;
   const cached = cacheGet<QianyuInsightResult>(cacheKey);
   if (cached) {
     return {
@@ -224,7 +235,7 @@ export async function fetchQianyuSpotInsight(
   }
 
   const key = getWebServiceKey();
-  const baseInsight = buildSpatialFallbackInsight(spot, businessType);
+  const baseInsight = buildSpatialFallbackInsight(spot, profile);
 
   if (!key) {
     return {
@@ -283,9 +294,9 @@ export async function fetchQianyuSpotInsight(
     // non-fatal
   }
 
-  // 2. 异步调用 single_location_profile（T-3 全天到访人数 + 客群画像）
+  // 2. 异步调用 single_location_profile（自动对齐最近真实工作日或周末日）
   try {
-    const targetDay = getDateDaysAgo(3);
+    const targetDay = getRecentMatchingDate(dayType);
     const { text } = await callAmapMcpTool(
       'single_location_profile',
       {

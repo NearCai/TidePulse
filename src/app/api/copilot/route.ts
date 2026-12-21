@@ -14,7 +14,15 @@ function buildRuleFallback(message: string, schedule: ScheduleResponse): Copilot
   let reply = '';
   const followUps: string[] = [];
 
-  if (/暴雨|下雨|雨水|plan\s*b|避雨/i.test(q)) {
+  if (/周末|节假日|假期|放假|休息日/.test(q)) {
+    commands.push({ type: 'set_day_type', dayType: 'holiday' });
+    reply = `已为你切换为「周末/节假日潮汐模式」！写字楼热度下调，引擎已主动把客流重心转向滨水公园、文创园、夜市与商场中庭。`;
+    followUps.push('切回工作日模式对比', '模拟周末午后突发降雨');
+  } else if (/工作日|周一|上班/.test(q)) {
+    commands.push({ type: 'set_day_type', dayType: 'workday' });
+    reply = `已切换回「工作日通勤潮汐模式」，强化早高峰写字楼与地铁商业广场的刚需转化权重。`;
+    followUps.push('对比周末节假日选点差异', '开启实时路况图层');
+  } else if (/暴雨|下雨|雨水|plan\s*b|避雨/i.test(q)) {
     commands.push({ type: 'set_weather', weatherMode: 'rain_storm' });
     reply = `已激活「模拟暴雨 Plan B」！确定性调度引擎正在把 ${schedule.city} 的露天点位自动替换为室内商业中庭/连廊，并按防折返策略重算路线与净利。`;
     followUps.push('切回晴天对比净利差异', '开启实时路况图层');
@@ -123,6 +131,7 @@ export async function POST(req: NextRequest) {
     // 支持的指令类型：
     // {"type":"fly_to","lng":121.5,"lat":31.2,"zoom":15,"slotId":"morning|afternoon|evening"}
     // {"type":"set_weather","weatherMode":"live|clear|rain_storm"}
+    // {"type":"set_day_type","dayType":"workday|holiday"}
     // {"type":"set_city","city":"上海"}
     // {"type":"set_business","businessType":"coffee_truck|trunk_market|brand_popup|night_food"}
     // {"type":"set_route_strategy","strategy":"32|38|33|34"} (32躲避拥堵 38速度最快 33少红绿灯 34距离最短)
@@ -144,7 +153,10 @@ export async function POST(req: NextRequest) {
 
     const compactContext = {
       city: schedule.city,
+      dayType: schedule.dayType,
       businessType: schedule.businessType,
+      businessName: schedule.activeProfile?.label,
+      competitorKeyword: schedule.activeProfile?.competitorKeyword,
       routeStrategy: schedule.routeStrategy,
       routeQuality: schedule.routeQuality,
       weather: schedule.weather,
