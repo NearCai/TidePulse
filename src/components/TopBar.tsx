@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   CloudRain,
   Coffee,
@@ -9,11 +10,11 @@ import {
   UtensilsCrossed,
   Search,
   Sun,
-  Loader2,
   Waves,
   Settings2,
   Wand2,
 } from 'lucide-react';
+import { SpringPill, TextShimmer } from '@/components/motion/Primitives';
 import { BUSINESS_PROFILES, PRESET_BUSINESS_KEYS, PRESET_CITY_LIST } from '@/data/presets';
 import {
   BusinessProfile,
@@ -81,7 +82,24 @@ export function TopBar({
   const partialReady = Boolean(health?.amapWebService || health?.amapJsKey || health?.llmCopilot);
 
   return (
-    <header className="relative z-30 flex items-center justify-between gap-2.5 px-3.5 py-1.5 min-h-[52px] bg-[#090d14]/92 backdrop-blur-xl border-b border-white/[0.075] shadow-[inset_0_-1px_0_rgba(255,255,255,0.02)] flex-wrap xl:flex-nowrap">
+    <header className="relative z-30 flex items-center justify-between gap-2.5 px-3.5 py-1.5 min-h-[52px] bg-[#090d14]/92 backdrop-blur-xl border-b border-white/[0.075] shadow-[inset_0_-1px_0_rgba(255,255,255,0.02)] flex-wrap xl:flex-nowrap overflow-hidden">
+      {/* Subtle bottom shimmer loading beam */}
+      <AnimatePresence>
+        {loading && (
+          <motion.div
+            key="loading-beam"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-0 left-0 right-0 h-[1.5px] overflow-hidden"
+          >
+            <div className="top-loading-beam h-full w-1/3" />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Left: Brand + City switcher + Search */}
       <div className="flex items-center gap-2.5 min-w-0">
         <div className="flex items-center gap-2 shrink-0 pr-1">
@@ -92,9 +110,9 @@ export function TopBar({
             <Waves className="w-3.5 h-3.5 text-sky-300 stroke-[2.2]" />
           </div>
           <div className="flex items-baseline gap-1.5 leading-none">
-            <span className="font-semibold text-[15px] tracking-tight text-slate-50">
+            <TextShimmer className="font-semibold text-[15px] tracking-tight" duration={5.2}>
               逐潮
-            </span>
+            </TextShimmer>
             <span className="font-mono-num text-[10px] tracking-[0.14em] text-slate-400 uppercase hidden sm:inline">
               TidePulse
             </span>
@@ -103,7 +121,7 @@ export function TopBar({
 
         <div className="h-4 w-px bg-white/[0.08] hidden md:block" aria-hidden="true" />
 
-        {/* City Tabs (Monochrome Segment) */}
+        {/* City Tabs (SpringPill shared-element slider) */}
         <div className="segment-well flex items-center gap-0.5 p-0.5 rounded-lg">
           {PRESET_CITY_LIST.map((preset) => {
             const active = city === preset.city;
@@ -112,13 +130,19 @@ export function TopBar({
                 key={preset.city}
                 type="button"
                 onClick={() => onSelectCity(preset.city)}
-                className={`px-2.5 py-1 rounded-[6px] text-[12px] font-medium whitespace-nowrap cursor-pointer ${
+                className={`relative px-2.5 py-1 rounded-[6px] text-[12px] font-medium whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-slate-100 text-[#070a10] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.4)]'
-                    : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
+                    ? 'text-[#070a10] font-semibold'
+                    : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
-                {preset.city}
+                {active && (
+                  <SpringPill
+                    layoutId="city-pill"
+                    className="bg-slate-100 shadow-[0_1px_3px_rgba(0,0,0,0.45)]"
+                  />
+                )}
+                <span className="relative z-10">{preset.city}</span>
               </button>
             );
           })}
@@ -154,14 +178,22 @@ export function TopBar({
               type="button"
               onClick={() => onSelectBusiness(bt)}
               title={prof.tagline}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[12px] font-medium whitespace-nowrap cursor-pointer ${
+              className={`relative flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[12px] font-medium whitespace-nowrap cursor-pointer ${
                 active
-                  ? 'bg-slate-100 text-[#070a10] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.4)]'
-                  : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
+                  ? 'text-[#070a10] font-semibold'
+                  : 'text-slate-400 hover:text-slate-100'
               }`}
             >
-              {BUSINESS_ICONS[bt]}
-              <span>{prof.shortLabel}</span>
+              {active && (
+                <SpringPill
+                  layoutId="biz-pill"
+                  className="bg-slate-100 shadow-[0_1px_3px_rgba(0,0,0,0.45)]"
+                />
+              )}
+              <span className="relative z-10 flex items-center gap-1.5">
+                {BUSINESS_ICONS[bt]}
+                <span>{prof.shortLabel}</span>
+              </span>
             </button>
           );
         })}
@@ -172,66 +204,68 @@ export function TopBar({
           type="button"
           onClick={onOpenCustomBusiness}
           title={customProfile ? `编辑自定义业态：${customProfile.label}` : '输入任意业态名称和描述，由 AI 自动分析建模'}
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[12px] font-medium whitespace-nowrap cursor-pointer ${
+          className={`relative flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-[12px] font-medium whitespace-nowrap cursor-pointer ${
             businessType === 'custom'
-              ? 'bg-violet-500/22 text-violet-100 border border-violet-400/45 font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
-              : 'text-violet-300/90 hover:text-violet-100 hover:bg-violet-500/12 border border-transparent'
+              ? 'text-violet-100 font-semibold'
+              : 'text-violet-300/90 hover:text-violet-100 hover:bg-violet-500/12'
           }`}
         >
-          <Wand2 className="w-3.5 h-3.5 shrink-0" />
-          <span>{businessType === 'custom' && customProfile ? customProfile.shortLabel : '自定义'}</span>
+          {businessType === 'custom' && (
+            <SpringPill
+              layoutId="biz-pill"
+              className="bg-violet-500/24 border border-violet-400/45 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]"
+            />
+          )}
+          <span className="relative z-10 flex items-center gap-1.5">
+            <Wand2 className="w-3.5 h-3.5 shrink-0" />
+            <span>{businessType === 'custom' && customProfile ? customProfile.shortLabel : '自定义'}</span>
+          </span>
         </button>
       </div>
 
       {/* Right: Day Type + Weather + Rain Plan B + Status */}
       <div className="flex items-center gap-2 shrink-0">
-        {/* Workday / Holiday Toggle (Monochrome + subtle semantic dot) */}
+        {/* Workday / Holiday Toggle (SpringPill) */}
         <div
           role="group"
           aria-label="潮汐日类型"
           className="segment-well flex items-center gap-0.5 p-0.5 rounded-lg"
         >
-          <button
-            type="button"
-            onClick={() => onChangeDayType('workday')}
-            className={`flex items-center gap-1.5 px-2 py-1 rounded-[6px] text-[11px] font-medium whitespace-nowrap cursor-pointer ${
-              dayType === 'workday'
-                ? 'bg-white/[0.11] text-slate-50 font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
-                : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
-            }`}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                dayType === 'workday' ? 'bg-amber-400' : 'bg-slate-600'
-              }`}
-              aria-hidden="true"
-            />
-            <span>工作日</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeDayType('holiday')}
-            className={`flex items-center gap-1.5 px-2 py-1 rounded-[6px] text-[11px] font-medium whitespace-nowrap cursor-pointer ${
-              dayType === 'holiday'
-                ? 'bg-white/[0.11] text-slate-50 font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
-                : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
-            }`}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                dayType === 'holiday' ? 'bg-violet-400' : 'bg-slate-600'
-              }`}
-              aria-hidden="true"
-            />
-            <span>节假日</span>
-          </button>
+          {([
+            { id: 'workday' as const, label: '工作日', dot: 'bg-amber-400' },
+            { id: 'holiday' as const, label: '节假日', dot: 'bg-violet-400' },
+          ]).map((opt) => {
+            const active = dayType === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onChangeDayType(opt.id)}
+                className={`relative flex items-center gap-1.5 px-2 py-1 rounded-[6px] text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                  active ? 'text-slate-50 font-semibold' : 'text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                {active && (
+                  <SpringPill
+                    layoutId="day-pill"
+                    className="bg-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
+                  />
+                )}
+                <span className="relative z-10 flex items-center gap-1.5">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full transition-colors ${active ? opt.dot : 'bg-slate-600'}`}
+                    aria-hidden="true"
+                  />
+                  <span>{opt.label}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Live Weather Readout */}
         <div className="hidden 2xl:flex items-center gap-1.5 text-[11px] px-2 py-1 text-slate-300 whitespace-nowrap">
-          {loading ? (
-            <Loader2 className="w-3.5 h-3.5 text-sky-300 animate-spin" />
-          ) : weather?.isRainy ? (
+          {weather?.isRainy ? (
             <CloudRain className="w-3.5 h-3.5 text-rose-400" />
           ) : (
             <Sun className="w-3.5 h-3.5 text-amber-300/90" />

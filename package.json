@@ -1,5 +1,5 @@
 {
-  "name": "popup-pulse",
+  "name": "tidepulse",
   "version": "1.0.0",
   "private": true,
   "scripts": {
@@ -12,6 +12,7 @@
   "dependencies": {
     "clsx": "^2.1.1",
     "lucide-react": "^0.511.0",
+    "motion": "^15.0.3",
     "next": "^15.3.3",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.0",

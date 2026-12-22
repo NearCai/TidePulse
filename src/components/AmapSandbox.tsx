@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -27,6 +28,12 @@ import {
   PanelRightOpen,
   Check,
 } from 'lucide-react';
+import {
+  BorderTrail,
+  MagneticButton,
+  SlidingNumber,
+  SpringPill,
+} from '@/components/motion/Primitives';
 import { TIME_SLOTS } from '@/data/presets';
 import { getAdjustedHourlyTidal } from '@/lib/engine/scheduler';
 import {
@@ -488,8 +495,9 @@ export function AmapSandbox({
     <section className="relative flex-1 min-w-0 h-full overflow-hidden bg-[#070a10]">
       {!useFallbackCanvas && <div ref={mapContainerRef} className="w-full h-full" />}
 
-      {/* Seamless edge vignette */}
+      {/* Seamless edge vignette + subtle aurora atmospheric edge */}
       <div className="map-vignette absolute inset-0 z-10" aria-hidden="true" />
+      <div className="aurora-edge absolute inset-0 z-10" aria-hidden="true" />
 
       {/* 降级战术测绘底图 */}
       {useFallbackCanvas && schedule && project && (
@@ -644,18 +652,23 @@ export function AmapSandbox({
 
       {/* Top-Left Unified Cockpit HUD KPI Strip */}
       {schedule && (
-        <div className="absolute top-3.5 left-3.5 z-20 flex items-center gap-2 pointer-events-none flex-wrap max-w-[calc(100%-260px)]">
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+          className="absolute top-3.5 left-3.5 z-20 flex items-center gap-2 pointer-events-none flex-wrap max-w-[calc(100%-260px)]"
+        >
           <div className="hud-panel rounded-xl flex items-center divide-x divide-white/[0.08] pointer-events-auto">
             <div className="px-3.5 py-2">
               <div className="text-[10px] text-slate-400 leading-none">全天净利</div>
-              <div className="text-[15px] font-semibold text-emerald-400 font-mono-num leading-tight mt-1">
-                ¥{schedule.kpis.totalNetProfit.toLocaleString()}
+              <div className="text-[15px] font-semibold text-emerald-400 leading-tight mt-1">
+                <SlidingNumber value={schedule.kpis.totalNetProfit} prefix="¥" />
               </div>
             </div>
             <div className="px-3.5 py-2">
               <div className="text-[10px] text-slate-400 leading-none">曝光客流</div>
-              <div className="text-[15px] font-semibold text-slate-50 font-mono-num leading-tight mt-1">
-                {schedule.kpis.totalExposure.toLocaleString()}
+              <div className="text-[15px] font-semibold text-slate-50 leading-tight mt-1">
+                <SlidingNumber value={schedule.kpis.totalExposure} />
               </div>
             </div>
             <div className="px-3.5 py-2 hidden sm:block">
@@ -663,22 +676,36 @@ export function AmapSandbox({
                 <span>转场</span>
                 <span className="text-sky-300/90 font-medium">{schedule.routeQuality.rating}</span>
               </div>
-              <div className="text-[15px] font-semibold text-slate-50 font-mono-num leading-tight mt-1">
-                {schedule.kpis.totalTransferKm}km
-                <span className="text-[11px] font-normal text-slate-400 ml-1">
-                  {schedule.kpis.totalTransferMin}分
+              <div className="text-[15px] font-semibold text-slate-50 leading-tight mt-1 flex items-baseline gap-1">
+                <SlidingNumber
+                  value={schedule.kpis.totalTransferKm}
+                  decimals={1}
+                  useGrouping={false}
+                  suffix="km"
+                />
+                <span className="text-[11px] font-normal text-slate-400">
+                  <SlidingNumber value={schedule.kpis.totalTransferMin} suffix="分" useGrouping={false} />
                 </span>
               </div>
             </div>
           </div>
 
-          {schedule.weather.isRainy && (
-            <div className="hud-panel rounded-xl px-2.5 py-2 flex items-center gap-1.5 border border-rose-400/35 text-rose-200 text-[11px] font-medium pointer-events-auto">
-              <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-              <span>室内避雨 {schedule.kpis.indoorStopsCount}/3</span>
-            </div>
-          )}
-        </div>
+          <AnimatePresence>
+            {schedule.weather.isRainy && (
+              <motion.div
+                key="rain-alert-badge"
+                initial={{ opacity: 0, scale: 0.9, x: -6 }}
+                animate={{ opacity: 1, scale: 1, x: 0 }}
+                exit={{ opacity: 0, scale: 0.9, x: -6 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 26 }}
+                className="hud-panel rounded-xl px-2.5 py-2 flex items-center gap-1.5 border border-rose-400/35 text-rose-200 text-[11px] font-medium pointer-events-auto"
+              >
+                <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                <span>室内避雨 {schedule.kpis.indoorStopsCount}/3</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.div>
       )}
 
       {/* Top-Right Compact Layer Toolbar + Drawer Collapse + Anchored Popover */}
@@ -783,20 +810,26 @@ export function AmapSandbox({
 
       {/* Centered Compact Floating Bottom Dock */}
       <div className="absolute bottom-3.5 left-3.5 right-3.5 z-20 flex justify-center pointer-events-none">
-        <div className="hud-panel pointer-events-auto w-full max-w-[920px] rounded-2xl px-3.5 py-2.5 space-y-1.5">
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ type: 'spring', stiffness: 300, damping: 28, delay: 0.08 }}
+          className="hud-panel pointer-events-auto w-full max-w-[920px] rounded-2xl px-3.5 py-2.5 space-y-1.5"
+        >
           {/* Row 1: Playback + Clock + Slot Chips + Primary CTAs */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <button
+              <MagneticButton
                 type="button"
+                strength={3.5}
                 onClick={onTogglePlay}
                 aria-label={isPlaying ? '暂停潮汐动画' : '播放 24 小时潮汐动画'}
                 className="w-7 h-7 rounded-full bg-slate-100 hover:bg-white text-[#070a10] flex items-center justify-center cursor-pointer shadow-sm shrink-0"
               >
                 {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
-              </button>
-              <span className="font-mono-num text-[15px] font-semibold text-slate-50 tracking-tight">
-                {String(selectedHour).padStart(2, '0')}:00
+              </MagneticButton>
+              <span className="text-[15px] font-semibold text-slate-50 tracking-tight">
+                <SlidingNumber value={selectedHour} padStart={2} useGrouping={false} suffix=":00" />
               </span>
               <span className="h-3.5 w-px bg-white/[0.1] hidden sm:inline-block" aria-hidden="true" />
               <div className="segment-well hidden sm:flex items-center gap-0.5 p-0.5 rounded-lg">
@@ -810,18 +843,26 @@ export function AmapSandbox({
                         onChangeHour(slot.defaultHour);
                         onSelectSlot(slot.id);
                       }}
-                      className={`flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] text-[11px] font-medium cursor-pointer ${
+                      className={`relative flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] text-[11px] font-medium cursor-pointer ${
                         active
-                          ? 'bg-white/[0.12] text-slate-50 font-semibold'
+                          ? 'text-slate-50 font-semibold'
                           : 'text-slate-400 hover:text-slate-100'
                       }`}
                     >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{ backgroundColor: slot.color, opacity: active ? 1 : 0.45 }}
-                        aria-hidden="true"
-                      />
-                      <span>{slot.shortLabel}</span>
+                      {active && (
+                        <SpringPill
+                          layoutId="dock-slot-pill"
+                          className="bg-white/[0.13] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
+                        />
+                      )}
+                      <span className="relative z-10 flex items-center gap-1.5">
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: slot.color, opacity: active ? 1 : 0.45 }}
+                          aria-hidden="true"
+                        />
+                        <span>{slot.shortLabel}</span>
+                      </span>
                     </button>
                   );
                 })}
@@ -838,15 +879,26 @@ export function AmapSandbox({
                 <FileDown className="w-3.5 h-3.5 text-slate-400" />
                 <span>导出</span>
               </button>
-              <button
-                type="button"
-                onClick={onOpenPersonalMap}
-                disabled={!schedule}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:opacity-45 text-[#070a10] text-[12px] font-semibold shadow-[0_0_20px_-6px_rgba(56,189,248,0.65)] cursor-pointer"
-              >
-                <Navigation className="w-3.5 h-3.5" />
-                <span>生成高德专属地图</span>
-              </button>
+              <div className="relative rounded-lg">
+                <MagneticButton
+                  type="button"
+                  strength={3}
+                  onClick={onOpenPersonalMap}
+                  disabled={!schedule}
+                  className="relative overflow-hidden flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:opacity-45 text-[#070a10] text-[12px] font-semibold shadow-[0_0_22px_-6px_rgba(56,189,248,0.72)] cursor-pointer"
+                >
+                  <Navigation className="w-3.5 h-3.5 relative z-10" />
+                  <span className="relative z-10">生成高德专属地图</span>
+                </MagneticButton>
+                {schedule && (
+                  <BorderTrail
+                    color="#e0f2fe"
+                    size={42}
+                    duration={3.8}
+                    radius={8}
+                  />
+                )}
+              </div>
             </div>
           </div>
 
@@ -910,7 +962,7 @@ export function AmapSandbox({
               />
             </div>
           )}
-        </div>
+        </motion.div>
       </div>
     </section>
   );

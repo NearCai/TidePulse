@@ -437,6 +437,118 @@ details > summary::-webkit-details-marker {
   color: #94a3b8 !important;
 }
 
+/* -------------------------------------------------------------------------- */
+/* v5 Motion Primitives / React Bits / Aceternity ambient micro-effects       */
+/* -------------------------------------------------------------------------- */
+
+/* TextShimmer (ShinyText) */
+@keyframes textShimmer {
+  0% {
+    background-position: 180% 50%;
+  }
+  100% {
+    background-position: -80% 50%;
+  }
+}
+
+.text-shimmer {
+  background-image: linear-gradient(
+    110deg,
+    #cbd5e1 28%,
+    #f8fafc 46%,
+    #7dd3fc 52%,
+    #cbd5e1 70%
+  );
+  background-size: 240% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  background-position: 50% 50%;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: textShimmer var(--shimmer-duration, 4.2s) linear infinite;
+  }
+}
+
+/* BorderTrail mask (only active where CSS offset-path is supported) */
+.border-trail-mask {
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  padding: 1px;
+}
+
+.border-trail-beam {
+  display: none;
+}
+
+@supports (offset-path: rect(0 auto auto 0 round 12px)) {
+  @media (prefers-reduced-motion: no-preference) {
+    .border-trail-beam {
+      display: block;
+    }
+  }
+}
+
+/* TopBar bottom shimmer loading beam */
+@keyframes topBeam {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.top-loading-beam {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.2) 25%,
+    #38bdf8 50%,
+    #a78bfa 75%,
+    transparent 100%
+  );
+  @media (prefers-reduced-motion: no-preference) {
+    animation: topBeam 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+}
+
+/* Route transfer vertical flowing pulse dot */
+@keyframes routeFlowDot {
+  0% {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(34px);
+    opacity: 0;
+  }
+}
+
+.route-flow-dot {
+  opacity: 0.7;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: routeFlowDot 2.1s ease-in-out infinite;
+  }
+}
+
+/* Ultra-subtle aurora atmospheric edge for map canvas */
+.aurora-edge {
+  pointer-events: none;
+  background:
+    radial-gradient(60% 18% at 15% 0%, rgba(56, 189, 248, 0.08), transparent 70%),
+    radial-gradient(45% 18% at 85% 0%, rgba(167, 139, 250, 0.07), transparent 70%),
+    radial-gradient(50% 20% at 50% 100%, rgba(56, 189, 248, 0.07), transparent 70%);
+}
+
 @media (forced-colors: active) {
   .hud-panel,
   .drawer-surface,
@@ -444,5 +556,9 @@ details > summary::-webkit-details-marker {
   .surface-card-active,
   .surface-modal {
     border: 1px solid CanvasText;
+  }
+  .text-shimmer {
+    color: CanvasText;
+    background: none;
   }
 }

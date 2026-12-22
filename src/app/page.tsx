@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { CheckCircle2, XCircle, X, KeyRound } from 'lucide-react';
 import { AmapSandbox } from '@/components/AmapSandbox';
 import { CustomBusinessModal } from '@/components/CustomBusinessModal';
@@ -399,7 +400,8 @@ export default function HomePage() {
   };
 
   return (
-    <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
+    <MotionConfig reducedMotion="user">
+      <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
       <TopBar
         city={city}
         businessType={businessType}
@@ -447,35 +449,46 @@ export default function HomePage() {
           onOpenConfigHelp={() => setConfigModalOpen(true)}
         />
 
-        {drawerOpen && (
-          <RightDrawer
-            activeTab={activeTab}
-            onChangeTab={setActiveTab}
-            schedule={schedule}
-            activeProfile={activeProfile}
-            roiParams={roiParams}
-            activeSlotId={activeSlotId}
-            pinnedStops={pinnedStops}
-            insightsBySpotId={insightsBySpotId}
-            loadingInsightSpotId={loadingInsightSpotId}
-            chatMessages={chatMessages}
-            copilotLoading={copilotLoading}
-            telemetryLog={telemetryLog}
-            onFocusSlot={handleFocusSlot}
-            onPinStop={(slotId, spotId) => setPinnedStops((prev) => ({ ...prev, [slotId]: spotId }))}
-            onResetPin={(slotId) =>
-              setPinnedStops((prev) => {
-                const next = { ...prev };
-                delete next[slotId];
-                return next;
-              })
-            }
-            onChangeRoi={setRoiParams}
-            onFetchInsight={handleFetchInsight}
-            onOpenCustomBusiness={() => setCustomModalOpen(true)}
-            onSendCopilot={handleSendCopilot}
-          />
-        )}
+        <AnimatePresence initial={false}>
+          {drawerOpen && (
+            <motion.div
+              key="right-drawer-shell"
+              initial={{ opacity: 0, width: 0 }}
+              animate={{ opacity: 1, width: 'auto' }}
+              exit={{ opacity: 0, width: 0 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+              className="h-full shrink-0 overflow-hidden w-full lg:w-auto"
+            >
+              <RightDrawer
+                activeTab={activeTab}
+                onChangeTab={setActiveTab}
+                schedule={schedule}
+                activeProfile={activeProfile}
+                roiParams={roiParams}
+                activeSlotId={activeSlotId}
+                pinnedStops={pinnedStops}
+                insightsBySpotId={insightsBySpotId}
+                loadingInsightSpotId={loadingInsightSpotId}
+                chatMessages={chatMessages}
+                copilotLoading={copilotLoading}
+                telemetryLog={telemetryLog}
+                onFocusSlot={handleFocusSlot}
+                onPinStop={(slotId, spotId) => setPinnedStops((prev) => ({ ...prev, [slotId]: spotId }))}
+                onResetPin={(slotId) =>
+                  setPinnedStops((prev) => {
+                    const next = { ...prev };
+                    delete next[slotId];
+                    return next;
+                  })
+                }
+                onChangeRoi={setRoiParams}
+                onFetchInsight={handleFetchInsight}
+                onOpenCustomBusiness={() => setCustomModalOpen(true)}
+                onSendCopilot={handleSendCopilot}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </main>
 
       <CustomBusinessModal
@@ -549,6 +562,7 @@ export default function HomePage() {
           </div>
         </div>
       </dialog>
-    </div>
+      </div>
+    </MotionConfig>
   );
 }
