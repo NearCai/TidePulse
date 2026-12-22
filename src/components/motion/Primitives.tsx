@@ -6,6 +6,7 @@ import {
   useMotionTemplate,
   useMotionValue,
   useSpring,
+  useTransform,
   HTMLMotionProps,
 } from 'motion/react';
 
@@ -14,11 +15,12 @@ import {
 /* -------------------------------------------------------------------------- */
 
 const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+const DIGIT_CELL_HEIGHT = '1.2em';
 
 function SlidingDigit({ digit }: { digit: number }) {
   const spring = useSpring(digit, {
-    stiffness: 260,
-    damping: 26,
+    stiffness: 280,
+    damping: 28,
     mass: 0.7,
   });
 
@@ -26,12 +28,13 @@ function SlidingDigit({ digit }: { digit: number }) {
     spring.set(digit);
   }, [digit, spring]);
 
-  const y = useMotionTemplate`-${spring}em`;
+  // Move by exact percentage of the 10-cell track height (1 cell = 10%) so every digit aligns perfectly
+  const y = useTransform(spring, (v) => `${-v * 10}%`);
 
   return (
     <span
-      className="relative inline-block overflow-hidden align-baseline"
-      style={{ height: '1.15em', lineHeight: '1.15em', width: '0.62em' }}
+      className="relative inline-block overflow-hidden"
+      style={{ height: DIGIT_CELL_HEIGHT, lineHeight: DIGIT_CELL_HEIGHT, width: '0.62em' }}
       aria-hidden="true"
     >
       <motion.span
@@ -41,8 +44,8 @@ function SlidingDigit({ digit }: { digit: number }) {
         {DIGITS.map((n) => (
           <span
             key={n}
-            className="block text-center"
-            style={{ height: '1.15em', lineHeight: '1.15em' }}
+            className="flex items-center justify-center shrink-0 w-full"
+            style={{ height: DIGIT_CELL_HEIGHT, lineHeight: DIGIT_CELL_HEIGHT }}
           >
             {n}
           </span>
@@ -85,14 +88,19 @@ export function SlidingNumber({
   }
 
   const displayStr = `${isNegative ? '-' : ''}${formatted}`;
+  const staticStyle = { height: DIGIT_CELL_HEIGHT, lineHeight: DIGIT_CELL_HEIGHT };
 
   return (
     <span
-      className={`inline-flex items-baseline font-mono-num ${className}`}
+      className={`inline-flex items-center font-mono-num ${className}`}
       aria-label={`${prefix}${displayStr}${suffix}`}
     >
       {prefix && <span className="sr-only">{prefix}</span>}
-      {prefix && <span aria-hidden="true">{prefix}</span>}
+      {prefix && (
+        <span aria-hidden="true" className="inline-flex items-center" style={staticStyle}>
+          {prefix}
+        </span>
+      )}
       {displayStr.split('').map((ch, i) => {
         const code = ch.charCodeAt(0);
         if (code >= 48 && code <= 57) {
@@ -101,12 +109,21 @@ export function SlidingNumber({
           return <SlidingDigit key={`d-${keyFromRight}`} digit={code - 48} />;
         }
         return (
-          <span key={`s-${displayStr.length - i}-${ch}`} aria-hidden="true" className="inline-block">
+          <span
+            key={`s-${displayStr.length - i}-${ch}`}
+            aria-hidden="true"
+            className="inline-flex items-center"
+            style={staticStyle}
+          >
             {ch}
           </span>
         );
       })}
-      {suffix && <span aria-hidden="true">{suffix}</span>}
+      {suffix && (
+        <span aria-hidden="true" className="inline-flex items-center" style={staticStyle}>
+          {suffix}
+        </span>
+      )}
       <span className="sr-only">{suffix}</span>
     </span>
   );
