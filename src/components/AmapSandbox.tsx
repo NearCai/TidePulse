@@ -172,7 +172,9 @@ export function AmapSandbox({
   const [mapReady, setMapReady] = useState(false);
   const [mapLoadError, setMapLoadError] = useState<string | null>(null);
 
-  const jsKey = (process.env.NEXT_PUBLIC_AMAP_JS_KEY || '').trim();
+  const jsKey =
+    (process.env.NEXT_PUBLIC_AMAP_JS_KEY || '').trim() ||
+    (health?.amapJsPublicKey || '').trim();
   const shouldUseAmap = Boolean(jsKey && (health?.amapJsKey ?? true));
 
   // 初始化高德 3D 地图 + 实时路况图层

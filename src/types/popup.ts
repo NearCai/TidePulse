@@ -300,6 +300,7 @@ export interface QianyuInsightResult {
 export interface HealthStatus {
   amapWebService: boolean;
   amapJsKey: boolean;
+  amapJsPublicKey?: string;
   amapJsSecurity: boolean;
   qianyuMcp: boolean;
   llmCopilot: boolean;
